@@ -1,0 +1,5 @@
+name: live-transcription-intent-detection
+infra:
+  provider: bicep
+  path: infra
+  module: main

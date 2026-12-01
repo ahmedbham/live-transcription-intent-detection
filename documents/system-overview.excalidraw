@@ -1,0 +1,31 @@
+{
+  "type": "excalidraw",
+  "version": 2,
+  "source": "live-transcription-intent-detection",
+  "elements": [
+    {"id":"title","type":"text","x":60,"y":20,"width":1100,"height":70,"text":"Synthetic transcription: implemented runtime","fontSize":28,"fontFamily":2,"strokeColor":"#000000","textAlign":"left","verticalAlign":"top"},
+    {"id":"browser","type":"rectangle","x":60,"y":180,"width":250,"height":120,"strokeColor":"#0078D4","backgroundColor":"#CFE4FA","fillStyle":"solid","strokeWidth":2,"roundness":{"type":3},"boundElements":[{"type":"text","id":"browser-label"}]},
+    {"id":"browser-label","type":"text","x":80,"y":200,"width":210,"height":80,"text":"Browser UI\nPlayback and results","fontSize":16,"fontFamily":2,"strokeColor":"#000000","containerId":"browser","textAlign":"center","verticalAlign":"middle"},
+    {"id":"app","type":"rectangle","x":430,"y":170,"width":330,"height":140,"strokeColor":"#107C10","backgroundColor":"#DFF6DD","fillStyle":"solid","strokeWidth":2,"roundness":{"type":3},"boundElements":[{"type":"text","id":"app-label"}]},
+    {"id":"app-label","type":"text","x":450,"y":180,"width":290,"height":120,"text":"FastAPI runtime\nVAD, transcript window,\nintent and retrieval loop","fontSize":16,"fontFamily":2,"strokeColor":"#000000","containerId":"app","textAlign":"center","verticalAlign":"middle"},
+    {"id":"transcription","type":"rectangle","x":950,"y":90,"width":290,"height":120,"strokeColor":"#5C2D91","backgroundColor":"#E8DAEF","fillStyle":"solid","strokeWidth":2,"roundness":{"type":3},"boundElements":[{"type":"text","id":"transcription-label"}]},
+    {"id":"transcription-label","type":"text","x":970,"y":110,"width":250,"height":80,"text":"Foundry transcription\nTwo WebSocket sessions","fontSize":16,"fontFamily":2,"strokeColor":"#000000","containerId":"transcription","textAlign":"center","verticalAlign":"middle"},
+    {"id":"decision","type":"rectangle","x":950,"y":260,"width":290,"height":120,"strokeColor":"#5C2D91","backgroundColor":"#E8DAEF","fillStyle":"solid","strokeWidth":2,"roundness":{"type":3},"boundElements":[{"type":"text","id":"decision-label"}]},
+    {"id":"decision-label","type":"text","x":970,"y":280,"width":250,"height":80,"text":"Foundry Decision\nIntent and usefulness","fontSize":16,"fontFamily":2,"strokeColor":"#000000","containerId":"decision","textAlign":"center","verticalAlign":"middle"},
+    {"id":"embedding","type":"rectangle","x":950,"y":430,"width":290,"height":120,"strokeColor":"#5C2D91","backgroundColor":"#E8DAEF","fillStyle":"solid","strokeWidth":2,"roundness":{"type":3},"boundElements":[{"type":"text","id":"embedding-label"}]},
+    {"id":"embedding-label","type":"text","x":970,"y":450,"width":250,"height":80,"text":"Foundry embedding\nQuery vectors","fontSize":16,"fontFamily":2,"strokeColor":"#000000","containerId":"embedding","textAlign":"center","verticalAlign":"middle"},
+    {"id":"search","type":"rectangle","x":530,"y":470,"width":300,"height":120,"strokeColor":"#0078D4","backgroundColor":"#CFE4FA","fillStyle":"solid","strokeWidth":2,"roundness":{"type":3},"boundElements":[{"type":"text","id":"search-label"}]},
+    {"id":"search-label","type":"text","x":550,"y":490,"width":260,"height":80,"text":"Azure AI Search\nCategory-filtered vector index","fontSize":16,"fontFamily":2,"strokeColor":"#000000","containerId":"search","textAlign":"center","verticalAlign":"middle"},
+    {"id":"assets","type":"rectangle","x":80,"y":470,"width":300,"height":120,"strokeColor":"#0078D4","backgroundColor":"#CFE4FA","fillStyle":"solid","strokeWidth":2,"roundness":{"type":3},"boundElements":[{"type":"text","id":"assets-label"}]},
+    {"id":"assets-label","type":"text","x":100,"y":490,"width":260,"height":80,"text":"Blob Storage / local files\nManifest, audio and content","fontSize":16,"fontFamily":2,"strokeColor":"#000000","containerId":"assets","textAlign":"center","verticalAlign":"middle"},
+    {"id":"browser-app","type":"arrow","x":315,"y":240,"width":110,"height":0,"strokeColor":"#1e1e1e","strokeWidth":2,"points":[[0,0],[110,0]],"startArrowhead":"arrow","endArrowhead":"arrow"},
+    {"id":"app-stt","type":"arrow","x":765,"y":150,"width":180,"height":45,"strokeColor":"#1e1e1e","strokeWidth":2,"points":[[0,45],[180,0]],"startArrowhead":"arrow","endArrowhead":"arrow"},
+    {"id":"app-decision","type":"arrow","x":765,"y":270,"width":180,"height":50,"strokeColor":"#1e1e1e","strokeWidth":2,"points":[[0,0],[180,50]],"startArrowhead":"arrow","endArrowhead":"arrow"},
+    {"id":"app-embedding","type":"arrow","x":750,"y":310,"width":195,"height":180,"strokeColor":"#1e1e1e","strokeWidth":2,"points":[[0,0],[195,180]],"startArrowhead":"arrow","endArrowhead":"arrow"},
+    {"id":"app-search","type":"arrow","x":640,"y":315,"width":40,"height":150,"strokeColor":"#1e1e1e","strokeWidth":2,"points":[[0,0],[40,150]],"startArrowhead":"arrow","endArrowhead":"arrow"},
+    {"id":"app-assets","type":"arrow","x":230,"y":305,"width":200,"height":160,"strokeColor":"#1e1e1e","strokeWidth":2,"points":[[200,0],[0,160]],"startArrowhead":"arrow","endArrowhead":"arrow"},
+    {"id":"note","type":"text","x":70,"y":670,"width":1150,"height":105,"text":"Blob is the default source; local files are a development fallback.\nThe app calls model APIs directly; no Foundry Agent is used.\nPrivate Blob and optional App Service deployment require separate network access.","fontSize":14,"fontFamily":2,"strokeColor":"#000000","textAlign":"left","verticalAlign":"top"}
+  ],
+  "appState": {"viewBackgroundColor":"#ffffff"},
+  "files": {}
+}

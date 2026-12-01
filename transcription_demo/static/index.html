@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Synthetic call demonstration</title>
+  <style>
+    body { font: 16px system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #172033; }
+    label, select, button { font: inherit; }
+    select { max-width: 100%; padding: .5rem; } button { padding: .5rem 1rem; }
+    .notice { background: #fff3cd; padding: 1rem; }
+    section { border: 1px solid #d5dce7; padding: 1rem; margin-top: 1rem; border-radius: .4rem; }
+    #transcript { white-space: pre-wrap; min-height: 8rem; }
+    #status { color: #344a67; }
+  </style>
+</head>
+<body>
+  <h1>Synthetic call demonstration</h1>
+  <p class="notice">Synthetic data only. Results are fictional and must not be used for actual benefit or coverage decisions.</p>
+  <label for="recording">Recording</label>
+  <select id="recording"></select>
+  <button id="start" disabled>Start</button>
+  <p id="status" role="status">Loading recordings...</p>
+  <audio id="audio" controls></audio>
+  <section><h2>Transcript</h2><div id="transcript"></div></section>
+  <section><h2>Suggested content</h2><div id="result">No result yet.</div></section>
+  <script>
+    const select = document.querySelector('#recording'), start = document.querySelector('#start');
+    const status = document.querySelector('#status'), transcript = document.querySelector('#transcript');
+    const result = document.querySelector('#result'), audio = document.querySelector('#audio');
+    async function init() {
+      try {
+        const response = await fetch('/recordings');
+        if (!response.ok) throw new Error(`Unable to load recordings (HTTP ${response.status}).`);
+        for (const item of await response.json()) {
+          const option = document.createElement('option');
+          option.value = item.id; option.textContent = `${item.category}: ${item.topic}`; select.append(option);
+        }
+        start.disabled = !select.options.length;
+        status.textContent = start.disabled ? 'No recordings found.' : 'Ready.';
+      } catch (error) { status.textContent = error.message; }
+    }
+    start.addEventListener('click', async () => {
+      start.disabled = true; transcript.textContent = ''; result.textContent = 'No result yet.';
+      status.textContent = 'Processing...';
+      let warnings = 0;
+      audio.src = `/audio/${encodeURIComponent(select.value)}`;
+      try {
+        const response = await fetch(`/run/${encodeURIComponent(select.value)}`, {method: 'POST'});
+        if (!response.ok) throw new Error(`Processing failed (HTTP ${response.status}).`);
+        const reader = response.body.getReader(), decoder = new TextDecoder();
+        let buffer = '';
+        while (true) {
+          const {value, done} = await reader.read();
+          buffer += decoder.decode(value || new Uint8Array(), {stream: !done});
+          const lines = buffer.split('\n'); buffer = lines.pop();
+          for (const line of lines) {
+            if (!line) continue;
+            const event = JSON.parse(line);
+            if (event.type === 'ready') audio.play().catch(() => { status.textContent = 'Processing; audio playback was blocked by the browser.'; });
+            if (event.type === 'transcript') transcript.textContent += `${event.speaker}: ${event.text}\n`;
+            if (event.type === 'match') result.textContent = `${event.title}\n${event.content}\nEndpoint to result: ${event.endpoint_to_result_ms ?? 'unavailable'} ms`;
+            if (event.type === 'warning' || event.type === 'error') {
+              warnings++; status.textContent = event.message;
+              transcript.textContent += `Error: ${event.message}\n`;
+            }
+            if (event.type === 'finished') {
+              status.textContent = `${event.matched ? 'Finished with a result.' : 'Finished without a useful result.'}${warnings ? ` ${warnings} processing error(s); see transcript.` : ''}`;
+            }
+          }
+          if (done) break;
+        }
+      } catch (error) { status.textContent = error.message; }
+      finally { start.disabled = false; }
+    });
+    init();
+  </script>
+</body>
+</html>

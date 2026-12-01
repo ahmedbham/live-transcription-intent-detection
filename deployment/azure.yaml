@@ -1,0 +1,12 @@
+name: live-transcription-intent-detection
+services:
+  demo:
+    project: ..
+    language: python
+    host: appservice
+    resourceName: ${AZURE_APP_SERVICE_NAME}
+    resourceGroup: ${AZURE_APP_SERVICE_RESOURCE_GROUP}
+hooks:
+  predeploy:
+    shell: pwsh
+    run: python (Join-Path (Join-Path .. transcription_demo) deployment_guard.py); if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

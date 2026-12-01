@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "resourceGroupName": { "value": "${AZURE_RESOURCE_GROUP}" },
+    "location": { "value": "${AZURE_LOCATION}" },
+    "storageAccountName": { "value": "${AZURE_STORAGE_ACCOUNT_NAME}" },
+    "foundryAccountName": { "value": "${FOUNDRY_ACCOUNT_NAME}" },
+    "searchServiceName": { "value": "${SEARCH_SERVICE_NAME}" },
+    "embeddingDeploymentName": { "value": "${EMBEDDING_DEPLOYMENT}" }
+  }
+}

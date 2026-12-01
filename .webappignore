@@ -1,0 +1,7 @@
+*
+!pyproject.toml
+!requirements.txt
+!transcription_demo/
+!transcription_demo/**
+transcription_demo/**/__pycache__/
+transcription_demo/**/*.pyc
