@@ -33,6 +33,11 @@ class AppTests(unittest.TestCase):
                     retrieve = None
                     embed = None
                     retrieve_vector = None
+                    class Search:
+                        def get_document(self, key, selected_fields):
+                            return {"id": key, "category": "address_change",
+                                    "title": "Index title", "content": "Index content"}
+                    search = Search()
                 app.state.decision = Decision()
                 app.state.retriever = Retriever()
                 yield
@@ -49,6 +54,11 @@ class AppTests(unittest.TestCase):
                     self.assertEqual(client.get("/recordings").json()[0]["id"], "test-01")
                     self.assertEqual(client.get("/audio/test-01").content, b"synthetic audio")
                     self.assertEqual(client.get("/audio/unknown").status_code, 404)
+                    self.assertEqual(client.get("/static/client.js").status_code, 200)
+                    self.assertEqual(client.get("/sources/test-01").json(), {
+                        "id": "test-01", "title": "Index title", "content": "Index content",
+                    })
+                    self.assertEqual(client.get("/sources/unknown").status_code, 404)
                     response = client.post("/run/test-01")
                     self.assertEqual([json.loads(line)["type"] for line in response.text.splitlines()],
                                      ["ready", "finished"])
@@ -66,3 +76,15 @@ class BlobContentTests(unittest.IsolatedAsyncioTestCase):
                 await load_blob_content("test-01", "acupuncture_benefit")
             with self.assertRaisesRegex(ValueError, "Invalid content ID"):
                 await load_blob_content("../other", "address_change")
+
+    async def test_source_endpoint_reads_the_blob_content(self):
+        from transcription_demo.app import source
+
+        with patch("transcription_demo.app.manifest_record", new_callable=AsyncMock,
+                   return_value={"category": "address_change"}), \
+             patch("transcription_demo.app.load_blob_content", new_callable=AsyncMock,
+                   return_value=Content("test-01", "Blob title", "Blob content")) as load:
+            app.state.source = "blob"
+            self.assertEqual(await source("test-01"),
+                             {"id": "test-01", "title": "Blob title", "content": "Blob content"})
+            load.assert_awaited_once_with("test-01", "address_change")

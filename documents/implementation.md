@@ -36,11 +36,15 @@ development fallback. Settings still require a storage endpoint in local mode.
 | `GET /` | Serves the browser page. |
 | `GET /recordings` | Reads the manifest and returns IDs, categories and topics. |
 | `GET /audio/{id}` | Returns the selected WAV after checking the ID against the manifest and validating its characters. |
+| `GET /sources/{id}` | Returns the cited content from Blob, or the Search document in local mode, after checking the manifest and category. |
 | `POST /run/{id}` | Reads the WAV and streams newline-delimited JSON events: `ready`, `transcript`, `match`, `warning`, `error` and `finished`. |
 
-The browser reads these events in [`static/index.html`](../transcription_demo/static/index.html).
-It fetches a separate audio response and begins playback on `ready`. The streaming
-response cancels its processing task if the client disconnects.
+The browser UI in [`static/index.html`](../transcription_demo/static/index.html) and
+[`static/client.js`](../transcription_demo/static/client.js) begins playback from the
+user's click and starts a separate analysis request. It displays the intent,
+retrieved content, a source link and elapsed browser time through the first useful
+result. Playback and processing are independent; pausing or seeking does not affect
+the server. The streaming response cancels its processing task if the client disconnects.
 
 ## Audio and transcription
 

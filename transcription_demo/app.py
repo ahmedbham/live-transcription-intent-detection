@@ -12,6 +12,7 @@ from azure.search.documents import SearchClient
 from azure.storage.blob import BlobServiceClient
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from .config import Settings
 from .conversation import Content
@@ -56,6 +57,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
 
 async def load_blob(name):
@@ -66,18 +68,22 @@ async def load_blob(name):
     return await asyncio.to_thread(load)
 
 
-async def load_blob_content(content_id: str, category: str) -> Content:
-    if not content_id or any(ch not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for ch in content_id):
-        raise ValueError("Invalid content ID returned by Search.")
-    record = json.loads(await load_blob(f"content/{content_id}.json"))
+def content_from_record(record, content_id: str, category: str) -> Content:
     if (
         not isinstance(record, dict)
         or record.get("id") != content_id
         or record.get("category") != category
         or not all(isinstance(record.get(key), str) and record[key].strip() for key in ("title", "content"))
     ):
-        raise ValueError("Blob content does not match the Search result.")
+        raise ValueError("Source content does not match the expected ID and category.")
     return Content(content_id, record["title"], record["content"])
+
+
+async def load_blob_content(content_id: str, category: str) -> Content:
+    if not content_id or any(ch not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for ch in content_id):
+        raise ValueError("Invalid content ID returned by Search.")
+    record = json.loads(await load_blob(f"content/{content_id}.json"))
+    return content_from_record(record, content_id, category)
 
 
 async def manifest():
@@ -88,13 +94,19 @@ async def manifest():
     return records
 
 
-async def recording(recording_id):
+async def manifest_record(recording_id):
     records = await manifest()
-    if not any(item.get("id") == recording_id for item in records):
+    record = next((item for item in records if item.get("id") == recording_id), None)
+    if record is None:
         raise HTTPException(status_code=404, detail="Unknown synthetic recording.")
     # IDs come from the manifest, but must still be safe as local and blob paths.
     if not recording_id or any(ch not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for ch in recording_id):
         raise HTTPException(status_code=400, detail="Invalid recording ID.")
+    return record
+
+
+async def recording(recording_id):
+    await manifest_record(recording_id)
     name = f"{recording_id}.wav" if app.state.source == "local" else f"audio/{recording_id}.wav"
     return await load_blob(name)
 
@@ -112,6 +124,20 @@ async def recordings():
 @app.get("/audio/{recording_id}")
 async def playback(recording_id: str):
     return Response(await recording(recording_id), media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/sources/{content_id}")
+async def source(content_id: str):
+    record = await manifest_record(content_id)
+    if app.state.source == "blob":
+        content = await load_blob_content(content_id, record["category"])
+    else:
+        document = await asyncio.to_thread(
+            app.state.retriever.search.get_document, key=content_id,
+            selected_fields=["id", "category", "title", "content"],
+        )
+        content = content_from_record(document, content_id, record["category"])
+    return {"id": content.id, "title": content.title, "content": content.text}
 
 
 @app.post("/run/{recording_id}")

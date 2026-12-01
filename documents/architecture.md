@@ -37,14 +37,14 @@ flowchart LR
 In the existing demo environment, the Foundry resource is `westus3bham-resource`,
 Search is `livetranscribebham`, and the dedicated index is `ltid-synthetic-demo`.
 `ltid-embedding-small` is the embedding deployment. The dedicated Blob account
-`ltiddddbc5d78ee044` has public network access disabled; it has **not** been
-validated end to end from this environment. Azure resources and previously assigned
-roles persist and may incur costs.
+`ltiddddbc5d78ee044` has public network access disabled and has been validated
+from the private network. Azure resources and previously assigned roles persist and
+may incur costs.
 
 The browser fetches audio separately from the request that starts processing; the
-server also reads the recording for processing. It starts audio playback when the
-server emits `ready`. Playback and processing are separate streams and are not
-guaranteed to be perfectly synchronized.
+server also reads the recording for processing. Playback begins from the user's
+click while the separate analysis request starts. Playback and processing are
+independent and are not guaranteed to be synchronized.
 
 ## One recording: transcription to result
 

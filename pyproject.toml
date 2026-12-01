@@ -22,4 +22,4 @@ dependencies = [
 include = ["transcription_demo*"]
 
 [tool.setuptools.package-data]
-transcription_demo = ["static/*.html", "synthesize.ps1"]
+transcription_demo = ["static/*.html", "static/*.js", "synthesize.ps1"]

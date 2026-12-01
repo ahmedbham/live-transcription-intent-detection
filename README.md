@@ -20,6 +20,7 @@ described below; never expose it publicly.
   [editable Excalidraw overview](documents/system-overview.excalidraw)
 - [Repository structure](documents/repository-structure.md)
 - [Functionality and implementation](documents/implementation.md)
+- [Access the private Azure demo](documents/azure-access.md)
 
 ## Prerequisites
 
@@ -67,6 +68,15 @@ manifest to Blob. It overwrites assets with the same IDs in the configured conta
 and index; use dedicated resources. If re-running only one portion, pass
 `--only search` or `--only blob`.
 
+Select a recording and choose **Play and analyze** to hear it while viewing the
+transcript, detected intent and retrieved fictional guidance. The source link opens
+the corresponding Blob content record (or Search document in local mode). The
+guidance summary is the short source content itself, not a newly generated summary.
+The elapsed timer measures browser time from starting the run until the result arrives,
+including recording playback and service setup; it is not the server's
+endpoint-to-result latency. Playback and server processing are independent, so
+pausing or seeking the audio does not control analysis.
+
 Blob is the default source. For local development only, explicitly set
 `$env:DATA_SOURCE = 'local'` to use the generated files instead; Search and Foundry
 remain remote. Local mode does **not** satisfy the Blob-storage requirement.
@@ -103,8 +113,8 @@ using Blob. This configuration does not deploy a public service.
 ### Optional deployment to an existing private App Service
 
 The separate `deployment\azure.yaml` packages the application for an existing,
-dedicated Linux App Service. This deployment path has not been exercised end to end
-because no suitable private target is available. Before deploying:
+dedicated Linux App Service. The package has been deployed to a private App Service
+through its private SCM endpoint. Before deploying:
 
 - Configure private endpoints and DNS for both the app and its deployment endpoint,
   disable the app's public network access, and require HTTPS. The deployment machine
@@ -150,20 +160,25 @@ for successful matches only. It reads audio locally and uses content returned by
 Search, not the Blob content path. The latter estimate uses the last audible customer-channel
 sample in each generated single-question recording and server-side event timing.
 Neither includes browser playback synchronization or screen rendering, and neither
-establishes complete key-phrase-to-screen latency. The latest warmed run returned the
-expected category and topic for all 30 generated calls, with a 2.739-second
-endpoint-to-result p95 and an estimated 3.343-second question-end-to-result p95.
+establishes complete key-phrase-to-screen latency. A warmed run from the private VM
+returned the expected category and topic for all 30 generated calls, with a
+988 ms endpoint-to-result p95 and an estimated 1,610 ms question-end-to-result p95.
+An earlier local run measured 2.739 and 3.343 seconds respectively.
 Earlier runs included a 29/30 result; this variation is not evidence of dependable
 accuracy. The corpus is not an independent test set.
 The setup was exercised with the
 specified Foundry and Search services and an embedding deployment named
 `ltid-embedding-small`; the dedicated `ltid-synthetic-demo` index contains the 30
-synthetic items. The new storage account `ltiddddbc5d78ee044` has public network
-access disabled and cannot be reached from this environment; publish the Blob assets
-from an authorized private network. Scoped Search Index Data Contributor and Storage
-Blob Data Contributor roles were granted to the signed-in user on the Search service
-and new storage account respectively. These Azure resources and role assignments
-persist and may incur costs.
+synthetic items. All 30 recordings and content records were uploaded to the private
+Blob account and verified against the original fixtures. An authenticated private
+App Service smoke test retrieved the manifest and audio and successfully matched one
+recording. The full 30-call evaluation ran on the VM using local audio, not on the
+hosted app or the Blob playback path.
+
+The private App Service and its hosting plan, private endpoint, DNS zone, app
+registration, and associated Azure resources persist and may incur costs. The
+App Service authentication credential must be rotated before it expires; an
+interactive user sign-in has not yet been verified.
 
 The endpoint detector uses WebRTC VAD with a 500 ms silence trigger and a 4-second
 cap. Shorter endpointing can split hesitant speech; VAD behavior and thresholds still
@@ -181,9 +196,6 @@ evaluation set and does not measure false positives or establish production qual
 At startup the app makes one synthetic Decision request, one embedding request, and
 one Search query to warm shared connections. These requests may incur charges.
 Warmup failures are logged and do not prevent later attempts.
-
-One synthetic recording and content item were uploaded and retrieved through a local
-Blob emulator over HTTPS. This does not validate the private Azure Storage account.
 
 GitHub Spec Kit is initialized with the Copilot integration and PowerShell scripts.
 Use `/speckit-specify`, `/speckit-plan`, and related skills in a new Copilot session.

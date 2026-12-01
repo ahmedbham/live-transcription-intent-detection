@@ -9,7 +9,7 @@ publishing, and evaluation are separate Python module commands.
 | Path | Responsibility |
 |---|---|
 | [`app.py`](../transcription_demo/app.py) | FastAPI lifespan, credentials and clients, local/Blob asset loading, HTTP endpoints and NDJSON streaming. |
-| [`static/index.html`](../transcription_demo/static/index.html) | Browser recording selector, audio playback, event reader, transcript and result display. |
+| [`static/index.html`](../transcription_demo/static/index.html), [`static/client.js`](../transcription_demo/static/client.js) | Browser recording selector, audio playback, event reader, timer, transcript and cited result display. |
 | [`runtime.py`](../transcription_demo/runtime.py) | Real-time-paced stereo streaming, transcription session lifecycle, endpoint commits, per-speaker receiving and queued customer evaluation. |
 | [`audio.py`](../transcription_demo/audio.py) | WAV format validation, stereo-to-mono frames and WebRTC VAD with silence/time-cap endpointing. |
 | [`transcription.py`](../transcription_demo/transcription.py) | Foundry realtime transcription WebSocket setup, audio append/commit and transcription events. |

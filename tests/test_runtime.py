@@ -137,7 +137,10 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
              patch("transcription_demo.runtime.stereo_frames", return_value=[(b"\0\0", b"\0\0")] * 2):
             await run_recording(b"unused", Settings(), object(), classify, retrieve, emit)
         self.assertEqual(calls, 2)
-        self.assertEqual(sum(event["type"] == "match" for event in events), 1)
+        matches = [event for event in events if event["type"] == "match"]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual((matches[0]["category"], matches[0]["content_id"], matches[0]["content"]),
+                         ("address_change", "1", "Synthetic content"))
         self.assertEqual({event["speaker"] for event in events if event["type"] == "transcript"},
                          {"customer", "representative"})
         self.assertEqual(events[-1], {"type": "finished", "matched": True})
