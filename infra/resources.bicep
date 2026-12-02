@@ -1,5 +1,6 @@
 param location string
 param storageAccountName string
+param storageContainerName string
 param foundryAccountName string
 param searchServiceName string
 param embeddingDeploymentName string
@@ -47,7 +48,7 @@ resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01'
 
 resource container 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
   parent: blobService
-  name: 'synthetic-demo'
+  name: storageContainerName
   properties: {
     publicAccess: 'None'
   }

@@ -1,10 +1,8 @@
 # Access the private Azure demo
 
-The deployed app is reachable only from the `csr-assist` virtual network. If your
-computer already has a VPN or other route to that network and resolves the app's
-private DNS name, open
-`https://ltid-csr-assist-ff7334.azurewebsites.net/.auth/login/aad` directly.
-Otherwise, the Windows steps below use the running `jumpbox` VM and Azure Bastion
+If your computer has a VPN or other route to the app's virtual network and
+resolves its private DNS name, open `https://<app-hostname>/.auth/login/aad`
+directly. Otherwise, the Windows steps below use a running VM and Azure Bastion
 as a temporary SOCKS proxy. No public app or SSH endpoint is needed.
 
 You need Azure CLI with the `bastion` extension, an Azure identity allowed to use
@@ -14,15 +12,24 @@ may require additional sign-in or administrator approval.
 
 ## 1. Open a Bastion tunnel
 
-In PowerShell, sign in if necessary and select the subscription:
+In PowerShell, replace the placeholders with your environment's values, then sign
+in if necessary and select the subscription. The VM and Bastion can be in
+different resource groups. Use an unused local port for the tunnel.
 
 ```powershell
-az login --tenant 16b3c013-d300-468d-ac64-7eda0820b6d3
-az account set --subscription ff7334d0-eb34-46ca-88de-b9f88f7687c4
+$tenantId = '<tenant-id>'
+$subscriptionId = '<subscription-id>'
+$bastionResourceGroup = '<bastion-resource-group>'
+$bastionName = '<bastion-name>'
+$vmResourceGroup = '<vm-resource-group>'
+$vmName = '<vm-name>'
+$tunnelPort = 50122
+$vmId = "/subscriptions/$subscriptionId/resourceGroups/$vmResourceGroup/providers/Microsoft.Compute/virtualMachines/$vmName"
+az login --tenant $tenantId
+az account set --subscription $subscriptionId
 az extension add --name bastion
-az network bastion tunnel --resource-group decision-rg --name csr-assist-bastion `
-  --target-resource-id "/subscriptions/ff7334d0-eb34-46ca-88de-b9f88f7687c4/resourceGroups/decision-rg/providers/Microsoft.Compute/virtualMachines/jumpbox" `
-  --resource-port 22 --port 50122 --timeout 3600
+az network bastion tunnel --resource-group $bastionResourceGroup --name $bastionName `
+  --target-resource-id $vmId --resource-port 22 --port $tunnelPort --timeout 3600
 ```
 
 Wait for `Tunnel is ready` and leave this window open. The tunnel expires after
@@ -30,16 +37,21 @@ the configured timeout.
 
 ## 2. Open the SSH proxy
 
-In a second PowerShell window, make a restricted temporary copy of the key and
-start the proxy. The original key is not changed.
+In a second PowerShell window, replace the placeholders, set the same tunnel
+port, and choose an unused proxy port. Make a restricted temporary copy of the
+key and start the proxy. The original key is not changed.
 
 ```powershell
+$sshKeyPath = '<absolute-path-to-vm-ssh-key>'
+$vmUser = '<vm-ssh-username>'
+$tunnelPort = 50122
+$proxyPort = 50123
 $key = Join-Path $env:TEMP ("ltid-jumpbox-{0}.pem" -f [guid]::NewGuid().ToString("N"))
-Copy-Item -LiteralPath "$env:USERPROFILE\Downloads\jumpbox_key.pem" -Destination $key
+Copy-Item -LiteralPath $sshKeyPath -Destination $key
 icacls $key /inheritance:r | Out-Null
 icacls $key /grant:r "$($env:USERDOMAIN)\$($env:USERNAME):(R)" | Out-Null
 ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 `
-  -D 127.0.0.1:50123 -p 50122 -i $key azureuser@127.0.0.1
+  -D "127.0.0.1:$proxyPort" -p $tunnelPort -i $key "$vmUser@127.0.0.1"
 ```
 
 Leave this window open as well. SSH may ask you to verify the VM's host key on
@@ -48,14 +60,17 @@ Once connected, the command normally stays quiet.
 
 ## 3. Sign in and run the demo
 
-In a third PowerShell window, start a separate Edge profile that routes requests
-through the SSH proxy. Edge resolves the app hostname through the proxy:
+In a third PowerShell window, replace the app hostname placeholder and set the
+same proxy port. Start a separate Edge profile that routes requests through the
+SSH proxy. Edge resolves the app hostname through the proxy:
 
 ```powershell
+$appHostname = '<app-hostname>'
+$proxyPort = 50123
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 $profile = Join-Path $env:TEMP ("ltid-edge-{0}" -f [guid]::NewGuid().ToString("N"))
-& $edge "--user-data-dir=$profile" "--proxy-server=socks5://127.0.0.1:50123" `
-  --new-window "https://ltid-csr-assist-ff7334.azurewebsites.net/.auth/login/aad?post_login_redirect_uri=%2F"
+& $edge "--user-data-dir=$profile" "--proxy-server=socks5://127.0.0.1:$proxyPort" `
+  --new-window "https://$appHostname/.auth/login/aad?post_login_redirect_uri=%2F"
 ```
 
 Sign in with the authorized account. Select a recording, then choose **Play and
@@ -93,9 +108,9 @@ that the VM is running. From a third PowerShell window, this checks the proxy
 path; a `302` indicates that the private sign-in endpoint redirected to Entra:
 
 ```powershell
-curl.exe --socks5-hostname 127.0.0.1:50123 --noproxy "" --max-time 30 `
+curl.exe --socks5-hostname "127.0.0.1:$proxyPort" --noproxy "" --max-time 30 `
   --output NUL --write-out "%{http_code}`n" `
-  "https://ltid-csr-assist-ff7334.azurewebsites.net/.auth/login/aad"
+  "https://$appHostname/.auth/login/aad"
 ```
 
 Close the separate Edge window and press Ctrl+C in both tunnel windows when done.
@@ -107,5 +122,5 @@ Remove-Item -LiteralPath $key -Force
 ```
 
 The separate Edge profile remains in the temporary directory until removed by the
-user or normal system cleanup. The app authentication credential expires on
-December 31, 2026 and must be rotated before then.
+user or normal system cleanup. Rotate the app authentication credential before its
+configured expiry.

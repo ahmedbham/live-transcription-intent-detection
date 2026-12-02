@@ -34,12 +34,9 @@ flowchart LR
     App -.->|"tokens for service APIs"| Identity
 ```
 
-In the existing demo environment, the Foundry resource is `westus3bham-resource`,
-Search is `livetranscribebham`, and the dedicated index is `ltid-synthetic-demo`.
-`ltid-embedding-small` is the embedding deployment. The dedicated Blob account
-`ltiddddbc5d78ee044` has public network access disabled and has been validated
-from the private network. Azure resources and previously assigned roles persist and
-may incur costs.
+Configure the Foundry, Search and Blob endpoints, embedding deployment, index and
+container for your environment as described in the [README](../README.md). Azure
+resources and assigned roles persist and may incur costs.
 
 The browser fetches audio separately from the request that starts processing; the
 server also reads the recording for processing. Playback begins from the user's

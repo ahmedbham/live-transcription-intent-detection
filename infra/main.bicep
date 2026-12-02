@@ -9,6 +9,9 @@ param location string
 @description('Globally unique storage account name dedicated to the demo.')
 param storageAccountName string
 
+@description('Name of the private Blob container for demo assets.')
+param storageContainerName string = 'synthetic-demo'
+
 @description('Existing Foundry resource name.')
 param foundryAccountName string
 
@@ -28,6 +31,7 @@ module demo 'resources.bicep' = {
   params: {
     location: location
     storageAccountName: storageAccountName
+    storageContainerName: storageContainerName
     foundryAccountName: foundryAccountName
     searchServiceName: searchServiceName
     embeddingDeploymentName: embeddingDeploymentName
@@ -38,4 +42,4 @@ output FOUNDRY_ENDPOINT string = demo.outputs.foundryEndpoint
 output SEARCH_ENDPOINT string = demo.outputs.searchEndpoint
 output STORAGE_ENDPOINT string = demo.outputs.storageEndpoint
 output EMBEDDING_DEPLOYMENT string = embeddingDeploymentName
-output STORAGE_CONTAINER string = 'synthetic-demo'
+output STORAGE_CONTAINER string = storageContainerName

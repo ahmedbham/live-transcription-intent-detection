@@ -131,6 +131,7 @@ azd env set AZURE_SUBSCRIPTION_ID <subscription-id>
 azd env set AZURE_LOCATION westus3
 azd env set AZURE_RESOURCE_GROUP <existing-resource-group>
 azd env set AZURE_STORAGE_ACCOUNT_NAME <new-unique-storage-account>
+azd env set STORAGE_CONTAINER <container-name>
 azd env set FOUNDRY_ACCOUNT_NAME <existing-foundry-resource>
 azd env set SEARCH_SERVICE_NAME <existing-search-service>
 azd env set EMBEDDING_DEPLOYMENT ltid-embedding-small
@@ -139,7 +140,9 @@ azd provision --preview
 azd provision
 ```
 
-The deployment outputs the endpoint settings listed above. Set them in the shell
+Set `STORAGE_CONTAINER` to `synthetic-demo` to retain the application's default,
+or use the same custom container name in the app settings. The deployment outputs
+the endpoint settings listed above. Set them in the shell
 before generating or publishing assets. Provisioning does not create private
 network connectivity, grant roles, upload assets, create the Search index, or deploy
 the application code. Arrange an authorized private endpoint and network path before
