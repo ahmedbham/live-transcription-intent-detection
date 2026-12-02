@@ -24,6 +24,7 @@
     #transcript { min-height: 8rem; }
     #status, #playback-status, .detail { color: #435570; }
     .timer { font-size: 1.5rem; font-variant-numeric: tabular-nums; font-weight: 700; }
+    #live-level { display: block; width: 100%; max-width: 32rem; height: 1.25rem; }
     #citation { overflow-wrap: anywhere; }
   </style>
 </head>
@@ -46,6 +47,49 @@
     <audio id="audio" controls preload="metadata" aria-label="Conversation playback"></audio>
     <p id="playback-status" class="detail">Choose a recording to listen, or play and analyze it.</p>
     <p class="detail">Playback and analysis run independently. Pausing or seeking audio does not pause or seek analysis; service startup can cause a timing difference.</p>
+  </section>
+
+  <section class="card" aria-labelledby="live-heading">
+    <h2 id="live-heading">Live conversation</h2>
+    <p>Use one microphone for synthetic conversations. Select the current speaker before each turn; the app does not play microphone audio.</p>
+    <button id="live-devices">Enable and list audio inputs</button>
+    <div class="actions">
+      <div>
+        <label for="live-device">Microphone</label>
+        <select id="live-device" disabled></select>
+      </div>
+      <div>
+        <label for="live-speaker">Current speaker</label>
+        <select id="live-speaker">
+          <option value="customer">Customer</option>
+          <option value="representative">CSR</option>
+        </select>
+      </div>
+      <p class="detail">Pause between turns and wait for the speaker change to finish before the next person speaks. Overlapping speech cannot be separated.</p>
+      <button id="live-start" disabled>Start live</button>
+      <button id="live-stop" disabled>Stop live</button>
+    </div>
+    <p id="live-status" role="status" aria-live="polite">Enable audio inputs to begin.</p>
+    <label for="live-level">Microphone input level</label>
+    <meter id="live-level" min="0" max="1" value="0">0</meter>
+    <p id="live-audio-status" class="detail" role="status" aria-live="polite">The input meter will show whether the browser is receiving microphone sound.</p>
+    <p id="live-progress" class="detail">Audio frames sent: 0; server received: 0; speech segments: 0; transcript turns: 0.</p>
+    <div id="live-timer" class="timer">0.0 s</div>
+    <p id="live-timer-label" class="detail">Elapsed from live capture until a useful result arrives.</p>
+    <div class="layout">
+      <div><h3>Live transcript</h3><div id="live-transcript" style="white-space: pre-wrap; overflow-wrap: anywhere"></div></div>
+      <div>
+        <h3>Live guidance</h3>
+        <p id="live-result-empty">No result yet.</p>
+        <div id="live-result" hidden>
+          <p><strong>Intent:</strong> <span id="live-intent"></span></p>
+          <h4 id="live-title"></h4>
+          <p id="live-content" style="white-space: pre-wrap; overflow-wrap: anywhere"></p>
+          <p id="live-citation"></p>
+          <p id="live-server-timing" class="detail"></p>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section class="card" aria-labelledby="progress-heading">
@@ -74,5 +118,6 @@
     </section>
   </div>
   <script src="/static/client.js" defer></script>
+  <script src="/static/live.js" defer></script>
 </body>
 </html>

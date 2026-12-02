@@ -3,14 +3,16 @@
 import asyncio
 import json
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 from azure.identity import DefaultAzureCredential
 from azure.search.documents import SearchClient
 from azure.storage.blob import BlobServiceClient
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -19,7 +21,7 @@ from .conversation import Content
 from .credentials import CachedCredential
 from .decision import DecisionClient
 from .retrieval import VectorRetriever
-from .runtime import run_recording
+from .runtime import run_frames, run_recording
 from .warmup import warmup
 
 
@@ -32,6 +34,8 @@ async def lifespan(app):
     credential = CachedCredential(DefaultAzureCredential())
     http = httpx.AsyncClient(timeout=10)
     app.state.settings = settings
+    app.state.live_lock = asyncio.Lock()
+    app.state.live_active = False
     app.state.credential = credential
     app.state.source = source
     app.state.directory = Path(os.environ.get("GENERATED_DIR", "generated"))
@@ -177,3 +181,140 @@ async def run(recording_id: str):
             await asyncio.gather(task, return_exceptions=True)
 
     return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+
+
+LIVE_DURATION = 120
+LIVE_FRAME_BYTES = 960
+LIVE_SEND_TIMEOUT = 5
+
+
+class LiveProtocolError(ValueError):
+    pass
+
+
+def valid_live_origin(websocket: WebSocket) -> bool:
+    origin = websocket.headers.get("origin", "")
+    host = websocket.headers.get("host", "")
+    try:
+        parts = urlsplit(origin)
+        if (parts.scheme not in ("http", "https") or not parts.hostname or parts.path
+                or parts.query or parts.fragment or parts.username or parts.password
+                or parts.netloc.lower() != host.lower()):
+            return False
+        if parts.scheme == "http" and parts.hostname not in ("localhost", "127.0.0.1", "::1"):
+            return False
+        return True
+    except ValueError:
+        return False
+
+
+@app.websocket("/live")
+async def live(websocket: WebSocket):
+    if not valid_live_origin(websocket) or "live-pcm-v2" not in websocket.scope.get("subprotocols", []):
+        await websocket.close(code=1008, reason="Invalid origin or protocol.")
+        return
+    async with app.state.live_lock:
+        if app.state.live_active:
+            await websocket.close(code=1008, reason="Another live session is active.")
+            return
+        app.state.live_active = True
+
+    accepted = False
+    send_lock = asyncio.Lock()
+    started = None
+
+    async def emit(event):
+        nonlocal started
+        if event["type"] == "warning":
+            event = {"type": "warning", "message": "Intent or retrieval failed; listening continues."}
+        async with send_lock:
+            async with asyncio.timeout(LIVE_SEND_TIMEOUT):
+                await websocket.send_json(event)
+        if event["type"] == "ready":
+            started = time.monotonic()
+
+    async def frames():
+        active_speaker = None
+        count = 0
+        switches = 0
+        while True:
+            remaining = LIVE_DURATION - (time.monotonic() - started)
+            if remaining <= 0:
+                await emit({"type": "stopping", "reason": "time_limit"})
+                return
+            try:
+                message = await asyncio.wait_for(websocket.receive(), remaining)
+            except TimeoutError:
+                await emit({"type": "stopping", "reason": "time_limit"})
+                return
+            if message["type"] == "websocket.disconnect":
+                raise WebSocketDisconnect(message.get("code", 1000))
+            if message.get("text") is not None:
+                text = message["text"]
+                if len(text) > 128:
+                    raise LiveProtocolError("Invalid live control message.")
+                try:
+                    control = json.loads(text)
+                except json.JSONDecodeError as exc:
+                    raise LiveProtocolError("Invalid live control message.") from exc
+                if control == {"type": "stop"}:
+                    await emit({"type": "stopping", "reason": "requested"})
+                    return
+                if (not isinstance(control, dict) or set(control) != {"type", "speaker"}
+                        or control.get("type") != "speaker"
+                        or control.get("speaker") not in ("customer", "representative")
+                        or control["speaker"] == active_speaker):
+                    raise LiveProtocolError("Invalid live speaker selection.")
+                switches += 1
+                if switches > 4 * (time.monotonic() - started + 1):
+                    raise LiveProtocolError("Speaker selections arrived too quickly.")
+                if active_speaker is not None:
+                    yield active_speaker, None
+                active_speaker = control["speaker"]
+                continue
+            frame = message.get("bytes")
+            if frame is None or len(frame) != LIVE_FRAME_BYTES + 1 or frame[0] not in (0, 1):
+                raise LiveProtocolError("Invalid live audio frame.")
+            speaker = ("customer", "representative")[frame[0]]
+            if speaker != active_speaker:
+                raise LiveProtocolError("Audio does not match the selected speaker.")
+            count += 1
+            if count > 50 * (time.monotonic() - started + 1):
+                raise LiveProtocolError("Live audio frames arrived too quickly.")
+            if count % 50 == 0:
+                await emit({"type": "audio_received", "frames": count})
+            yield speaker, frame[1:]
+
+    try:
+        await websocket.accept(subprotocol="live-pcm-v2")
+        accepted = True
+        await run_frames(
+            frames(), app.state.settings, app.state.credential,
+            app.state.decision.classify, app.state.retriever.retrieve, emit,
+            prepare_query=app.state.retriever.embed,
+            retrieve_prepared=app.state.retriever.retrieve_vector,
+            is_useful=app.state.decision.is_useful,
+            drain_timeout=10, send_timeout=LIVE_SEND_TIMEOUT,
+        )
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:
+        if accepted:
+            if isinstance(exc, TimeoutError):
+                message = "Live processing timed out; pending results may be incomplete."
+            elif isinstance(exc, LiveProtocolError):
+                message = str(exc)
+            else:
+                message = "Live processing failed. Check service availability and try again."
+            try:
+                await emit({"type": "error", "message": message})
+            except (WebSocketDisconnect, RuntimeError, TimeoutError, OSError):
+                pass
+    finally:
+        if accepted:
+            try:
+                await websocket.close()
+            except (WebSocketDisconnect, RuntimeError, OSError):
+                pass
+        async with app.state.live_lock:
+            app.state.live_active = False

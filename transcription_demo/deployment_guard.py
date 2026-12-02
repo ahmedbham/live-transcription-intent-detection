@@ -8,7 +8,7 @@ import httpx
 from azure.identity import DefaultAzureCredential
 
 
-def validate_site(site: dict, auth: dict, config: dict) -> None:
+def validate_site(site: dict, auth: dict, config: dict, plan: dict) -> None:
     properties = site.get("properties") or {}
     if properties.get("publicNetworkAccess") != "Disabled" or properties.get("httpsOnly") is not True:
         raise ValueError("The App Service must disable public network access and require HTTPS.")
@@ -20,8 +20,16 @@ def validate_site(site: dict, auth: dict, config: dict) -> None:
         or tuple(map(int, runtime.groups())) < (3, 11)
     ):
         raise ValueError("The App Service must use Linux Python 3.11 or later.")
-    if site_config.get("appCommandLine") != "python -m uvicorn transcription_demo.app:app --host 0.0.0.0 --port 8000":
+    if site_config.get("appCommandLine") != (
+        "python -m uvicorn transcription_demo.app:app --host 0.0.0.0 --port 8000 "
+        "--workers 1 --ws-max-size 4096 --ws-max-queue 16"
+    ):
         raise ValueError("The App Service must use the documented startup command.")
+    if (site_config.get("webSocketsEnabled") is not True
+            or site_config.get("numberOfWorkers") != 1
+            or (plan.get("sku") or {}).get("capacity") != 1
+            or (plan.get("properties") or {}).get("elasticScaleEnabled") is True):
+        raise ValueError("Live audio requires WebSockets and exactly one non-elastic App Service instance.")
     auth_properties = auth.get("properties") or {}
     platform = auth_properties.get("platform") or {}
     validation = auth_properties.get("globalValidation") or {}
@@ -57,7 +65,14 @@ def main() -> None:
             auth.raise_for_status()
             config = client.get(f"{site_url}/config/web", params={"api-version": "2023-12-01"})
             config.raise_for_status()
-            validate_site(site.json(), auth.json(), config.json())
+            site_data = site.json()
+            plan_id = (site_data.get("properties") or {}).get("serverFarmId", "")
+            if not re.fullmatch(r"/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.Web/serverfarms/[^/]+",
+                                plan_id, re.IGNORECASE):
+                raise ValueError("The App Service plan resource ID is missing or invalid.")
+            plan = client.get(f"https://management.azure.com{plan_id}", params={"api-version": "2023-12-01"})
+            plan.raise_for_status()
+            validate_site(site_data, auth.json(), config.json(), plan.json())
     finally:
         credential.close()
 

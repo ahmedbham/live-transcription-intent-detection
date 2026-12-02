@@ -37,7 +37,8 @@ development fallback. Settings still require a storage endpoint in local mode.
 | `GET /recordings` | Reads the manifest and returns IDs, categories and topics. |
 | `GET /audio/{id}` | Returns the selected WAV after checking the ID against the manifest and validating its characters. |
 | `GET /sources/{id}` | Returns the cited content from Blob, or the Search document in local mode, after checking the manifest and category. |
-| `POST /run/{id}` | Reads the WAV and streams newline-delimited JSON events: `ready`, `transcript`, `match`, `warning`, `error` and `finished`. |
+| `POST /run/{id}` | Reads the WAV and streams newline-delimited JSON events: `ready`, `transcribing`, `transcript`, `match`, `warning`, `error` and `finished`. |
+| `WS /live` | Accepts same-origin `live-pcm-v2` speaker controls and tagged microphone frames; streams events and enforces a single active live session and 120-second capture deadline. |
 
 The browser UI in [`static/index.html`](../transcription_demo/static/index.html) and
 [`static/client.js`](../transcription_demo/static/client.js) begins playback from the
@@ -45,6 +46,50 @@ user's click and starts a separate analysis request. It displays the intent,
 retrieved content, a source link and elapsed browser time through the first useful
 result. Playback and processing are independent; pausing or seeking does not affect
 the server. The streaming response cancels its processing task if the client disconnects.
+
+[`static/live.js`](../transcription_demo/static/live.js) requests one browser
+microphone, applies a low-pass filter, and connects it through a muted
+audio graph to [`static/capture-worklet.js`](../transcription_demo/static/capture-worklet.js).
+The client downloads the module using a same-origin authenticated fetch, rejects
+redirects, HTTP errors and non-JavaScript responses, then loads it through a
+temporary Blob URL. This avoids a separate worklet network request through the
+private proxy and authentication boundary. The Blob URL is revoked after loading;
+it contains only the module code, never microphone audio. Download failures and
+module initialization failures are reported separately.
+The worklet resamples to 24 kHz mono PCM16 and emits 20 ms frames. It
+remains idle until the server reports `ready` and the client sends the
+initial speaker selection, so startup silence is not buffered or transmitted.
+The versioned
+WebSocket carries a one-byte speaker tag followed by 960 audio bytes. Before
+audio, the client sends `{"type":"speaker","speaker":"customer"}` or
+`"representative"`; changing speakers sends the same control after the worklet
+flushes the prior speaker's audio. The server commits active speech or clears
+buffered silence at the boundary. The client also sends `{"type":"stop"}`.
+The user must pause for the switch confirmation; overlapping speech is not
+separated. The server validates origin, selected speaker,
+protocol, frame size and rate. The worklet limits unacknowledged frames and
+capture duration; the client aborts if its outgoing buffer grows too large.
+Errors are visible rather than silently dropping audio.
+
+The client computes a local RMS input meter from the transmitted PCM. A signal
+below -60 dBFS for more than three seconds produces a silent/very-quiet hint; this
+is not a speech classifier and does not change VAD thresholds. The server
+acknowledges each 50 accepted frames with `audio_received`, and the runtime emits
+`transcribing` after a speech segment is committed. Together with completed
+transcript counts, these distinguish capture, transport, VAD and transcription
+progress without persisting audio. Five seconds without captured frames, a stopped
+audio context, or a worklet `processorerror` ends capture with an explicit error
+rather than displaying an indefinite listening state.
+
+On stop, capture ends and the server drains accepted audio and pending work for
+up to 10 seconds. The browser normally stops at 119 seconds to allow final
+frames to reach the server before its 120-second deadline. If the server deadline
+arrives first, the UI warns that captured audio may be incomplete. On drain timeout
+it reports an error. The result timer measures browser
+elapsed time from starting live capture to the first result; a separate number
+shows server endpoint-to-result time. Live transcript and result remain in browser
+memory until the next live session or page close. No live audio or transcript is
+persisted by the app; Azure services process the data under their own policies.
 
 ## Audio and transcription
 
@@ -55,12 +100,15 @@ independent WebRTC VAD detector. For VAD only, 24 kHz samples are repeated to
 silence or a 4-second active-speech cap. Remaining active audio is committed at
 end of recording. These parameters need validation on representative speech.
 
-[`runtime.py`](../transcription_demo/runtime.py) paces frames at recording speed
-and opens two [`TranscriptionSession`](../transcription_demo/transcription.py)
-WebSockets, one per channel. Sessions use the configured realtime transcription
+[`runtime.py`](../transcription_demo/runtime.py) paces recording frames at playback
+speed and accepts tagged live frames through the same pipeline. It
+opens two [`TranscriptionSession`](../transcription_demo/transcription.py)
+WebSockets, one per speaker. Sessions use the configured realtime transcription
 deployment, PCM16 mono audio and manual commits. The receiver associates commit
 acknowledgments and completed transcripts by item ID. The runtime emits transcript
 events for both speakers; completed customer transcripts enqueue evaluation.
+Very short committed segments are padded with silence to the service's minimum
+100 ms buffer size.
 Transcription receiving continues while evaluation runs. Evaluation is serialized
 per recording, and the runtime waits for pending transcription and evaluation
 before emitting `finished`.

@@ -1,6 +1,7 @@
 # Synthetic live transcription and intent detection
 
-This demonstration streams a prerecorded stereo WAV at real-time speed. The left
+This demonstration streams a prerecorded stereo WAV at real-time speed, or captures
+one live microphone with manual speaker selection. For recordings, the left
 channel is the customer and the right channel is the representative. Each channel
 uses a separate Foundry transcription session. Customer utterances trigger Decision
 classification and category-filtered Azure AI Search vector retrieval. Decision then
@@ -57,7 +58,7 @@ that content is useful.
 ```powershell
 python -m transcription_demo.fixtures --output generated
 python -m transcription_demo.setup_assets --directory generated
-python -m uvicorn transcription_demo.app:app --host 127.0.0.1 --port 8000
+python -m uvicorn transcription_demo.app:app --host 127.0.0.1 --port 8000 --workers 1 --ws-max-size 4096 --ws-max-queue 16
 ```
 
 Open `http://127.0.0.1:8000`. The generator creates 30 distinct fictional content
@@ -76,6 +77,40 @@ The elapsed timer measures browser time from starting the run until the result a
 including recording playback and service setup; it is not the server's
 endpoint-to-result latency. Playback and server processing are independent, so
 pausing or seeking the audio does not control analysis.
+
+### Live audio input
+
+On HTTPS or localhost in a supported browser, select **Enable and list audio
+inputs**, grant microphone permission, and choose one microphone and the first
+speaker. Select **Start live**. Before each turn, select **Customer** or **CSR**,
+pause, and wait until the status says the speaker is ready before speaking. The
+app attributes all audio to the selected speaker; it cannot separate overlapping
+speech or identify speakers automatically. It does not play or monitor the input
+or automatically capture a telephone call or system audio. Device labels and
+permission behavior depend on the browser and operating system.
+
+Watch **Microphone input level** while speaking. A silent/very-quiet warning means
+the captured signal is below -60 dBFS, not that no intent was detected. Check the
+headset mute/boom, input volume and selected microphone, or compare with a built-in
+microphone. The progress line separates frames sent, frames acknowledged by the
+server, speech segments committed for transcription, and completed transcript
+turns. A moving meter is evidence of sound, not proof that speech was recognized.
+Stalled capture, a stopped audio engine and processor errors are reported explicitly.
+
+The demo accepts one live session at a time for up to two minutes. After **Stop
+live** or the time limit, it stops capturing and waits up to 10 seconds for
+captured speech and pending results. A timeout is shown as an error rather than
+a successful no-match result. The browser normally stops capture at 119 seconds
+to send final frames before the server's 120-second deadline. If the deadline
+arrives first, the app warns that some captured audio may not have been processed.
+Transcription continues after the first useful
+result; the browser timer stops when that result arrives. The transcript and
+result remain in browser memory until a new live session or page close.
+
+The application does not save live audio or transcripts. Azure transcription and
+AI services still process them, however, and their data-handling and retention
+policies apply. Use synthetic, non-sensitive audio only. Live input is not a
+production call ingestion, privacy or speaker-isolation solution.
 
 Blob is the default source. For local development only, explicitly set
 `$env:DATA_SOURCE = 'local'` to use the generated files instead; Search and Foundry
@@ -123,7 +158,10 @@ through its private SCM endpoint. Before deploying:
   for every application path, and use no external authentication configuration file.
   Configure appropriate authorization for the intended users.
 - Configure Linux Python 3.11 or later and this exact startup command:
-  `python -m uvicorn transcription_demo.app:app --host 0.0.0.0 --port 8000`.
+  `python -m uvicorn transcription_demo.app:app --host 0.0.0.0 --port 8000 --workers 1 --ws-max-size 4096 --ws-max-queue 16`.
+- Enable App Service WebSockets and keep the App Service plan at exactly one
+  instance, with no autoscaling. The live-session admission limit is in-process,
+  not distributed; scaling out after deployment defeats the global limit.
 - Set `SCM_DO_BUILD_DURING_DEPLOYMENT=true`, `DATA_SOURCE=blob`, and the endpoint
   settings above as App Service settings. Give its managed identity Foundry inference,
   Search index data read, and Blob data read access. Configure outbound private network
@@ -141,14 +179,14 @@ azd deploy demo -C deployment
 ```
 
 The deployment hook refuses targets without private ingress, HTTPS, the documented
-runtime and startup command, and mandatory App Service Authentication. It does not
+runtime and startup command, WebSockets, one plan instance, and mandatory App Service Authentication. It does not
 create or verify network routes, role assignments, identity-provider authorization,
-application settings, or Blob connectivity. The package excludes local generated
+autoscale rules, subsequent scaling, application settings, or Blob connectivity. The package excludes local generated
 data, environment files, repository metadata, and tests.
 
 ## Verification and limitations
 
-Run `python -m unittest discover -s tests -v`. To replay the generated corpus against
+Run `python -m unittest discover -s tests -v` and `node --test tests\*.cjs`. To replay the generated corpus against
 the configured live services, run:
 
 ```powershell

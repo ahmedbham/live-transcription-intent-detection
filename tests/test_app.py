@@ -1,17 +1,137 @@
 import json
+import asyncio
 import tempfile
 import unittest
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from transcription_demo.app import app, load_blob_content
 from transcription_demo.conversation import Content
 
 
 class AppTests(unittest.TestCase):
+    def test_live_origin_protocol_admission_stop_and_cleanup(self):
+        @asynccontextmanager
+        async def lifespan(app):
+            app.state.live_lock = asyncio.Lock()
+            app.state.live_active = False
+            app.state.settings = object()
+            app.state.credential = object()
+            app.state.decision = type("Decision", (), {"classify": None, "is_useful": None})()
+            app.state.retriever = type("Retriever", (), {
+                "retrieve": None, "embed": None, "retrieve_vector": None,
+            })()
+            yield
+
+        received = []
+
+        async def run(frames, _settings, _credential, _classify, _retrieve, emit, **_kwargs):
+            await emit({"type": "ready"})
+            async for frame in frames:
+                received.append(frame)
+            await emit({"type": "finished", "matched": False})
+
+        with patch.object(app.router, "lifespan_context", lifespan), \
+             patch("transcription_demo.app.run_frames", run), TestClient(app, base_url="http://localhost") as client:
+            with self.assertRaises(WebSocketDisconnect):
+                with client.websocket_connect("ws://localhost/live", headers={"origin": "http://evil.test"},
+                                              subprotocols=["live-pcm-v2"]):
+                    pass
+            with self.assertRaises(WebSocketDisconnect):
+                with client.websocket_connect("ws://localhost/live", headers={"origin": "http://localhost"}):
+                    pass
+            with self.assertRaises(WebSocketDisconnect):
+                with client.websocket_connect("ws://localhost/live", headers={"origin": "http://localhost"},
+                                              subprotocols=["live-pcm-v1"]):
+                    pass
+            headers = {"origin": "http://localhost"}
+            with client.websocket_connect("ws://localhost/live", headers=headers, subprotocols=["live-pcm-v2"]) as first:
+                self.assertEqual(first.receive_json()["type"], "ready")
+                with self.assertRaises(WebSocketDisconnect):
+                    with client.websocket_connect("ws://localhost/live", headers=headers, subprotocols=["live-pcm-v2"]):
+                        pass
+                first.send_json({"type": "speaker", "speaker": "customer"})
+                first.send_bytes(b"\0" + bytes(960))
+                first.send_json({"type": "speaker", "speaker": "representative"})
+                first.send_bytes(b"\1" + bytes(960))
+                first.send_text('{"type":"stop"}')
+                self.assertEqual(first.receive_json(), {"type": "stopping", "reason": "requested"})
+                self.assertEqual(first.receive_json(), {"type": "finished", "matched": False})
+            self.assertEqual(received, [("customer", bytes(960)), ("customer", None),
+                                        ("representative", bytes(960))])
+            with client.websocket_connect("ws://localhost/live", headers=headers, subprotocols=["live-pcm-v2"]) as later:
+                self.assertEqual(later.receive_json()["type"], "ready")
+                later.send_bytes(b"\2" + bytes(960))
+                self.assertEqual(later.receive_json()["type"], "error")
+            with client.websocket_connect("ws://localhost/live", headers=headers, subprotocols=["live-pcm-v2"]) as wrong:
+                self.assertEqual(wrong.receive_json()["type"], "ready")
+                wrong.send_json({"type": "speaker", "speaker": "customer"})
+                wrong.send_bytes(b"\1" + bytes(960))
+                self.assertIn("selected speaker", wrong.receive_json()["message"])
+            with client.websocket_connect("ws://localhost/live", headers=headers, subprotocols=["live-pcm-v2"]) as missing:
+                self.assertEqual(missing.receive_json()["type"], "ready")
+                missing.send_bytes(b"\0" + bytes(960))
+                self.assertIn("selected speaker", missing.receive_json()["message"])
+            with client.websocket_connect("ws://localhost/live", headers=headers, subprotocols=["live-pcm-v2"]) as duplicate:
+                self.assertEqual(duplicate.receive_json()["type"], "ready")
+                duplicate.send_json({"type": "speaker", "speaker": "customer"})
+                duplicate.send_json({"type": "speaker", "speaker": "customer"})
+                self.assertIn("speaker selection", duplicate.receive_json()["message"])
+            with client.websocket_connect("ws://localhost/live", headers=headers, subprotocols=["live-pcm-v2"]) as invalid:
+                self.assertEqual(invalid.receive_json()["type"], "ready")
+                invalid.send_json({"type": "speaker", "speaker": "other"})
+                self.assertIn("speaker selection", invalid.receive_json()["message"])
+            with patch("transcription_demo.app.time", SimpleNamespace(monotonic=lambda: 0)):
+                with client.websocket_connect("ws://localhost/live", headers=headers,
+                                              subprotocols=["live-pcm-v2"]) as fast:
+                    self.assertEqual(fast.receive_json()["type"], "ready")
+                    fast.send_json({"type": "speaker", "speaker": "customer"})
+                    for _ in range(51):
+                        fast.send_bytes(b"\0" + bytes(960))
+                    self.assertEqual(fast.receive_json(), {"type": "audio_received", "frames": 50})
+                    self.assertIn("too quickly", fast.receive_json()["message"])
+            with client.websocket_connect("ws://localhost/live", headers=headers,
+                                          subprotocols=["live-pcm-v2"]) as disconnected:
+                self.assertEqual(disconnected.receive_json()["type"], "ready")
+            with client.websocket_connect("ws://localhost/live", headers=headers,
+                                          subprotocols=["live-pcm-v2"]) as recovered:
+                self.assertEqual(recovered.receive_json()["type"], "ready")
+                recovered.send_text('{"type":"stop"}')
+                self.assertEqual(recovered.receive_json()["type"], "stopping")
+                self.assertEqual(recovered.receive_json()["type"], "finished")
+
+    def test_live_deadline_stops_capture(self):
+        @asynccontextmanager
+        async def lifespan(app):
+            app.state.live_lock = asyncio.Lock()
+            app.state.live_active = False
+            app.state.settings = app.state.credential = object()
+            app.state.decision = type("Decision", (), {"classify": None, "is_useful": None})()
+            app.state.retriever = type("Retriever", (), {
+                "retrieve": None, "embed": None, "retrieve_vector": None,
+            })()
+            yield
+
+        async def run(frames, _settings, _credential, _classify, _retrieve, emit, **_kwargs):
+            await emit({"type": "ready"})
+            async for _ in frames:
+                self.fail("No frames expected")
+            await emit({"type": "finished", "matched": False})
+
+        with patch.object(app.router, "lifespan_context", lifespan), \
+             patch("transcription_demo.app.run_frames", run), \
+             patch("transcription_demo.app.LIVE_DURATION", 0.05), TestClient(app, base_url="http://localhost") as client:
+            with client.websocket_connect("ws://localhost/live", headers={"origin": "http://localhost"},
+                                          subprotocols=["live-pcm-v2"]) as socket:
+                self.assertEqual(socket.receive_json()["type"], "ready")
+                self.assertEqual(socket.receive_json(), {"type": "stopping", "reason": "time_limit"})
+                self.assertEqual(socket.receive_json()["type"], "finished")
+
     def test_recording_routes_and_stream(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)

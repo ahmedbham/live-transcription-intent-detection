@@ -64,6 +64,30 @@ guidance, a link to its source, and elapsed time. The server processes its own
 audio stream: pausing or seeking playback does not control analysis. Only
 synthetic recordings and fictional guidance are supported.
 
+For live audio, allow microphone access, choose one microphone and the first speaker
+under **Live conversation**, and select **Start live**. For each synthetic speech
+turn, select **Customer** or **CSR**, pause, and wait for the ready confirmation
+before speaking. All audio is attributed to the selected speaker; overlapping
+speech cannot be separated. The browser does not capture a phone call or system
+audio automatically, and the app does not play the input. Stop manually or wait for the two-minute limit;
+pending speech and results get up to 10 seconds to finish. The transcript remains
+in the page until another live session or page close. The application does not
+save it, but configured Azure services process the audio and text according to
+their own data-handling policies.
+
+If live capture runs without a transcript, check the **Microphone input level**
+and progress line before changing the intent configuration:
+
+| Observation | Check |
+|---|---|
+| Silent/very-quiet warning while speaking | Headset mute/boom, Windows microphone input volume, selected input; compare with the built-in microphone. |
+| Frames sent increase but server received stays zero | Private proxy and live connection; acknowledgments appear every 50 frames (about one second). |
+| Meter moves and server frames increase, but speech segments stay zero | The captured signal has not passed VAD; sound or noise is not necessarily recognizable speech. |
+| Speech segments increase but transcript turns do not | Speech was submitted to transcription; service completion is not yet confirmed. |
+
+These are diagnostic distinctions, not proof of a specific device or service
+fault. The meter and counters do not save audio or transcripts.
+
 If Edge cannot connect, check that both terminal commands are still running and
 that the VM is running. From a third PowerShell window, this checks the proxy
 path; a `302` indicates that the private sign-in endpoint redirected to Entra:

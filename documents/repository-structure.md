@@ -8,11 +8,12 @@ publishing, and evaluation are separate Python module commands.
 
 | Path | Responsibility |
 |---|---|
-| [`app.py`](../transcription_demo/app.py) | FastAPI lifespan, credentials and clients, local/Blob asset loading, HTTP endpoints and NDJSON streaming. |
+| [`app.py`](../transcription_demo/app.py) | FastAPI lifespan, credentials and clients, local/Blob asset loading, HTTP/NDJSON and live WebSocket endpoints. |
 | [`static/index.html`](../transcription_demo/static/index.html), [`static/client.js`](../transcription_demo/static/client.js) | Browser recording selector, audio playback, event reader, timer, transcript and cited result display. |
-| [`runtime.py`](../transcription_demo/runtime.py) | Real-time-paced stereo streaming, transcription session lifecycle, endpoint commits, per-speaker receiving and queued customer evaluation. |
+| [`static/live.js`](../transcription_demo/static/live.js), [`static/capture-worklet.js`](../transcription_demo/static/capture-worklet.js) | Single-microphone capture, manual speaker changes, PCM framing, live transport and result display. |
+| [`runtime.py`](../transcription_demo/runtime.py) | Real-time-paced recordings and tagged live audio, transcription sessions, speaker boundaries and queued customer evaluation. |
 | [`audio.py`](../transcription_demo/audio.py) | WAV format validation, stereo-to-mono frames and WebRTC VAD with silence/time-cap endpointing. |
-| [`transcription.py`](../transcription_demo/transcription.py) | Foundry realtime transcription WebSocket setup, audio append/commit and transcription events. |
+| [`transcription.py`](../transcription_demo/transcription.py) | Foundry realtime transcription WebSocket setup, audio append/commit/clear and transcription events. |
 | [`conversation.py`](../transcription_demo/conversation.py) | Bounded speaker turns, evaluation locking, optional concurrent embedding prefetch, relevance gating and one-match state. |
 | [`decision.py`](../transcription_demo/decision.py) | Decision model intent classification and candidate-usefulness requests, response validation and probability thresholds. |
 | [`retrieval.py`](../transcription_demo/retrieval.py) | Customer-focused query construction, embeddings, category-filtered vector search, score validation and optional Blob content resolution. |
@@ -30,7 +31,7 @@ publishing, and evaluation are separate Python module commands.
 |---|---|
 | [`requirements.md`](../requirements.md) | Project goals and functional/technical requirements, including continuation until useful content is found. |
 | [`pyproject.toml`](../pyproject.toml) | Package metadata, Python dependencies and packaged static assets. |
-| [`requirements.txt`](../requirements.txt), [`.webappignore`](../.webappignore) | Python deployment install entry point and `azd` App Service package exclusions. |
+| [`.webappignore`](../.webappignore) | `azd` App Service package exclusions. |
 | [`azure.yaml`](../azure.yaml), [`infra/`](../infra/) | Optional `azd` Bicep provisioning for existing Foundry/Search plus dedicated storage and embedding deployment. |
 | [`deployment/azure.yaml`](../deployment/azure.yaml) | Separate optional `azd` code package and pre-deployment guard for an existing private App Service. |
 | [`tests/`](../tests/) | Unit tests for audio, streaming, state, retrieval, fixtures, application routes, credentials, evaluation, deployment guard and warmup. |

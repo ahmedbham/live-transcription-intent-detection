@@ -50,11 +50,13 @@ class TranscriptionTests(unittest.IsolatedAsyncioTestCase):
             async with TranscriptionSession("https://example.test", "live", Credential()) as session:
                 await session.append(b"\x00\x00")
                 await session.commit()
+                await session.clear()
                 events = [event async for event in session.events()]
         self.assertEqual(events[0]["transcript"], "Hello")
         self.assertEqual(connection.sent[0]["session"]["audio"]["input"]["transcription"]["model"], "live")
         self.assertEqual(connection.sent[1]["audio"], "AAA=")
         self.assertEqual(connection.sent[2]["type"], "input_audio_buffer.commit")
+        self.assertEqual(connection.sent[3]["type"], "input_audio_buffer.clear")
         self.assertTrue(connection.closed)
 
     async def test_setup_errors_close_connection(self):

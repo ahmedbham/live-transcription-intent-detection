@@ -79,6 +79,11 @@ class TranscriptionSession:
             raise RuntimeError("Transcription session is not open.")
         await self.connection.send(json.dumps({"type": "input_audio_buffer.commit"}))
 
+    async def clear(self) -> None:
+        if self.connection is None:
+            raise RuntimeError("Transcription session is not open.")
+        await self.connection.send(json.dumps({"type": "input_audio_buffer.clear"}))
+
     async def events(self):
         if self.connection is None:
             raise RuntimeError("Transcription session is not open.")

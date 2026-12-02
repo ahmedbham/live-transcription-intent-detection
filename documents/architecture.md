@@ -14,7 +14,7 @@ explain the modules and behavior in detail.
 
 ```mermaid
 flowchart LR
-    Browser["Browser UI<br/>playback, transcript, result"]
+    Browser["Browser UI<br/>recording playback or one microphone<br/>manual speaker selection, transcript, result"]
     App["FastAPI application<br/>local process or optional private App Service"]
     Files["Generated local files<br/>explicit local mode"]
     Blob[("Azure Blob Storage<br/>manifest, audio, content<br/>default source")]
@@ -24,7 +24,7 @@ flowchart LR
     Search[("Azure AI Search<br/>category-filtered vector index")]
     Identity["Microsoft Entra ID<br/>DefaultAzureCredential"]
 
-    Browser <-->|"HTTP: audio and NDJSON events"| App
+    Browser <-->|"HTTP/NDJSON or tagged PCM WebSocket"| App
     App -.->|"DATA_SOURCE=local"| Files
     App -->|"DATA_SOURCE=blob: read"| Blob
     App <-->|"PCM input; transcription events"| RT
@@ -45,6 +45,28 @@ The browser fetches audio separately from the request that starts processing; th
 server also reads the recording for processing. Playback begins from the user's
 click while the separate analysis request starts. Playback and processing are
 independent and are not guaranteed to be synchronized.
+
+## Live input flow
+
+```mermaid
+flowchart LR
+    M["One microphone"] --> CW["Browser capture + resampling"]
+    S["Manual Customer / CSR selection"] --> CW
+    CW -->|"20 ms tagged PCM + speaker changes"| WS["Same-origin WebSocket<br/>one session, two-minute limit"]
+    WS --> V["Independent VAD + transcription sessions"]
+    V --> T["Speaker-labelled transcript"]
+    T --> Q["Customer intent and retrieval"]
+    Q --> O["At most one cited useful result"]
+```
+
+The capture graph has muted output, so the app does not monitor the input.
+At each manual switch, buffered old-speaker audio is sent before the switch;
+the server finalizes the previous turn or clears its silence. Users must pause
+until the switch is ready; overlapping speech cannot be separated.
+Manual stop and the server deadline stop accepting audio, then drain pending work
+for up to 10 seconds. Audio and transcripts are not saved by the app; the Azure
+services receive and process them under their own policies. The microphone does
+not automatically capture telephone/system audio.
 
 ## One recording: transcription to result
 
@@ -141,11 +163,11 @@ flowchart LR
     Runtime -->|"authorized API calls"| Azure
 ```
 
-This App Service configuration is an **optional deployment target**, not a
-currently verified deployment. The application does not implement its own user
+The application does not implement its own user
 authentication. The separate `deployment/azure.yaml` packages it for an existing,
 private, authenticated Linux App Service and invokes a pre-deployment guard. The
-guard checks selected site and authentication settings, not network reachability,
+guard checks selected site and authentication settings, WebSockets and single-instance
+capacity at deployment time, not later scaling, autoscale rules, network reachability,
 RBAC, authorized users, or the correctness of all application settings. App Service
 inbound private access and outbound VNet integration are distinct requirements.
 

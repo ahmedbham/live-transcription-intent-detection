@@ -1,4 +1,4 @@
-"""Stream stereo audio at its original speed and emit demonstration events."""
+"""Stream speaker-tagged audio and emit demonstration events."""
 
 import asyncio
 import time
@@ -13,11 +13,28 @@ from .transcription import TranscriptionSession
 
 async def run_recording(audio, settings, credential, classify, retrieve, emit, *, prepare_query=None,
                         retrieve_prepared=None, is_useful=None):
+    async def frames():
+        start = time.monotonic()
+        samples_sent = 0
+        for customer, representative in stereo_frames(BytesIO(audio)):
+            samples_sent += len(customer) // 2
+            await asyncio.sleep(max(0, start + samples_sent / 24000 - time.monotonic()))
+            yield "customer", customer
+            yield "representative", representative
+
+    await run_frames(frames(), settings, credential, classify, retrieve, emit,
+                     prepare_query=prepare_query, retrieve_prepared=retrieve_prepared,
+                     is_useful=is_useful, drain_timeout=45)
+
+
+async def run_frames(frames, settings, credential, classify, retrieve, emit, *, prepare_query=None,
+                     retrieve_prepared=None, is_useful=None, drain_timeout=10, send_timeout=None):
     conversation = Conversation(classify, retrieve, prepare_query=prepare_query,
                                 retrieve_prepared=retrieve_prepared, is_useful=is_useful)
     starts = {"customer": deque(), "representative": deque()}
     item_starts = {"customer": {}, "representative": {}}
     pending = {"customer": 0, "representative": 0}
+    buffered_bytes = {"customer": 0, "representative": 0}
     processing = {"customer": 0, "representative": 0}
     detectors = {speaker: EndpointDetector() for speaker in pending}
     errors = asyncio.Queue()
@@ -103,24 +120,36 @@ async def run_recording(audio, settings, credential, classify, retrieve, emit, *
         async def commit(speaker):
             starts[speaker].append(time.monotonic())
             pending[speaker] += 1
-            await sessions[speaker].commit()
+            async with asyncio.timeout(send_timeout):
+                if buffered_bytes[speaker] < 4800:
+                    await sessions[speaker].append(bytes(4800 - buffered_bytes[speaker]))
+                await sessions[speaker].commit()
+            buffered_bytes[speaker] = 0
+            await emit({"type": "transcribing", "speaker": speaker})
 
         try:
             await emit({"type": "ready"})
-            start = time.monotonic()
-            samples_sent = 0
-            for customer, representative in stereo_frames(BytesIO(audio)):
-                samples_sent += len(customer) // 2
-                await asyncio.sleep(max(0, start + samples_sent / 24000 - time.monotonic()))
+            async for speaker, pcm in frames:
                 await check_errors()
-                for speaker, pcm in (("customer", customer), ("representative", representative)):
-                    await sessions[speaker].append(pcm)
-                    if detectors[speaker].add(pcm):
+                if speaker not in sessions:
+                    raise ValueError("Invalid speaker.")
+                if pcm is None:
+                    if detectors[speaker].finish():
                         await commit(speaker)
-            for speaker, detector in detectors.items():
-                if detector.finish():
+                    else:
+                        async with asyncio.timeout(send_timeout):
+                            await sessions[speaker].clear()
+                        buffered_bytes[speaker] = 0
+                    continue
+                async with asyncio.timeout(send_timeout):
+                    await sessions[speaker].append(pcm)
+                buffered_bytes[speaker] += len(pcm)
+                if detectors[speaker].add(pcm):
                     await commit(speaker)
-            async with asyncio.timeout(45):
+            async with asyncio.timeout(drain_timeout):
+                for speaker, detector in detectors.items():
+                    if detector.finish():
+                        await commit(speaker)
                 while any(pending.values()) or any(processing.values()):
                     await check_errors()
                     await asyncio.sleep(0.05)
