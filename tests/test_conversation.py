@@ -200,20 +200,29 @@ class DecisionTests(unittest.IsolatedAsyncioTestCase):
                                     "probabilities": {"address_change": 0.5}}}},
             {"answers": {"intent": {"type": "choice", "choice": "address_change",
                                     "probabilities": {"address_change": 0.9}}}},
+            {"answers": {"intent": {"type": "choice", "choice": "none",
+                                    "probabilities": {"none": 0.99}}}},
             {"answers": {"intent": {"type": "choice", "choice": "unknown",
                                     "probabilities": {"unknown": 1.0}}}},
         ]
         def handler(request):
             self.assertEqual(request.headers["Authorization"], "Bearer test")
-            criteria = json.loads(request.content)["questions"]["intent"]["criteria"]
+            question = json.loads(request.content)["questions"]["intent"]
+            criteria = question["criteria"]
             self.assertIn("dependent", criteria["marriage_name_change"])
             self.assertIn("confirming", criteria["address_change"])
+            for brand in ("Medicare Advantage", "Concierge", "IFP"):
+                self.assertNotIn(brand, " ".join(criteria.values()))
+            self.assertIn("not exact words or phrases", question["instructions"])
+            self.assertIn("name is not required", question["instructions"])
+            self.assertIn("genuinely ambiguous", question["instructions"])
             return httpx.Response(200, json=responses.pop(0))
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
             client = DecisionClient("https://example.test", "model", Credential(), client=http)
             self.assertIsNone(await client.classify("customer: I moved"))
             self.assertEqual((await client.classify("customer: I moved")).category, "address_change")
+            self.assertIsNone(await client.classify("customer: Can you reset my password?"))
             with self.assertRaisesRegex(ValueError, "Invalid Decision API response"):
                 await client.classify("customer: I moved")
 

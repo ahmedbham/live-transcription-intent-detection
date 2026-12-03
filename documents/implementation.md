@@ -125,6 +125,12 @@ evaluation was running.
 1. [`DecisionClient.classify`](../transcription_demo/decision.py) sends the
    transcript to the Decision `systemone` endpoint with a choice among
    `address_change`, `marriage_name_change`, `acupuncture_benefit` and `none`.
+   Categories describe the underlying request, not required keywords or plan/brand
+   names. Paraphrases and context across turns are supported: for example, "can
+   you help with name change after marriage" belongs to `marriage_name_change`
+   without mentioning Concierge. The marriage and acupuncture topics still need
+   supporting context; a generic name change or treatment question is not enough.
+   Unrelated, negated, or genuinely ambiguous requests remain `none`.
    A non-`none` choice requires probability at least **0.8**.
 2. In parallel, [`VectorRetriever.embed`](../transcription_demo/retrieval.py)
    creates an embedding. The query favors customer text; a short final customer

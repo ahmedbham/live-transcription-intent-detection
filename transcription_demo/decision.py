@@ -10,10 +10,26 @@ logger = logging.getLogger("uvicorn.error")
 
 
 INTENTS = {
-    "address_change": "A customer asks about changing, correcting, verifying, or confirming an address for a Medicare Advantage plan.",
-    "marriage_name_change": "A customer asks Concierge to change their name or a dependent's name after marriage.",
-    "acupuncture_benefit": "A customer asks about acupuncture benefits for an IFP plan.",
-    "none": "None of the specified requests is sufficiently clear yet.",
+    "address_change": (
+        "Help with updating, correcting, verifying, or confirming a residential, mailing, "
+        "or temporary address, including after a move. Recognize descriptions of the "
+        "underlying need, such as having correspondence sent to a new home."
+    ),
+    "marriage_name_change": (
+        "Help with updating the customer's or a dependent's name because of marriage, "
+        "including documents, submission, status, records, or replacement cards. "
+        "Recognize descriptions such as taking a spouse's surname after a wedding."
+    ),
+    "acupuncture_benefit": (
+        "Help understanding or using insurance benefits for acupuncture, including coverage, "
+        "costs, visit limits, referrals, authorization, providers, or claims. Recognize "
+        "paraphrases describing the treatment rather than requiring its exact name."
+    ),
+    "none": (
+        "The customer's request is unrelated to these categories, is only a greeting, "
+        "is negated or hypothetical rather than a current request, or lacks enough "
+        "context to distinguish a category. Do not force a match from an isolated keyword."
+    ),
 }
 
 
@@ -82,7 +98,14 @@ class DecisionClient:
                     "type": "choice",
                     "instructions": (
                         "Classify the customer's current request, using the representative's "
-                        "words only as context. Choose none if the request is unclear."
+                        "words only as context. Match the underlying meaning at the category "
+                        "level, not exact words or phrases. Recognize paraphrases and requests "
+                        "expressed across multiple turns. A plan, insurer, product, or brand "
+                        "name is not required; missing such a name is not a reason to choose "
+                        "none. Do not infer the customer's intent solely from a representative's "
+                        "suggestion. Choose none for unrelated, negated, or genuinely ambiguous "
+                        "requests; do not assume marriage or acupuncture from a generic name "
+                        "change or general treatment question without supporting context."
                     ),
                     "criteria": INTENTS,
                 }

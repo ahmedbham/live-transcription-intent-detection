@@ -10,6 +10,12 @@ the selected content is fetched from Blob after Search identifies the candidate.
 continues after an unclear intent, low-scoring or irrelevant result, or recoverable
 service error, and stops after one useful result or the end of the recording.
 
+Intent categories cover address updates, marriage-related name updates, and
+acupuncture benefits by meaning rather than exact phrases. Plan and brand names
+are not required. Unrelated or ambiguous requests are not forced into a category.
+Guidance still requires a relevant source; recognizing a category does not
+guarantee a result or establish plan-specific eligibility.
+
 **Synthetic data only.** The generated content is fictional and must not be used for
 real benefit, policy, or coverage decisions. The app has no built-in authentication.
 Run it on localhost unless it is behind a private, authenticated hosting boundary as
