@@ -88,7 +88,7 @@ sequenceDiagram
         STT-->>API: Completed transcription
         API-->>UI: transcript event
         opt Completed customer turn before a match
-            Note over API: Queue evaluation; representative turns provide context
+            Note over API: Queue evaluation#59; representative turns provide context
             par Intent classification
                 API->>D: Classify bounded transcript
                 D-->>API: Intent and probability
@@ -109,7 +109,7 @@ sequenceDiagram
                 end
             end
             alt Useful result
-                API-->>UI: match; no further intent evaluation
+                API-->>UI: match#59; no further intent evaluation
             else No intent, no candidate, or candidate not useful
                 Note over API: Continue on later customer turns
             end
