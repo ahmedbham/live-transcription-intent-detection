@@ -4,6 +4,9 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
+const modelScript = fs.readFileSync(
+  path.join(__dirname, '..', 'transcription_demo', 'static', 'model.js'), 'utf8',
+);
 const script = fs.readFileSync(path.join(__dirname, '..', 'transcription_demo', 'static', 'client.js'), 'utf8');
 
 class Element {
@@ -25,13 +28,20 @@ class Element {
 
 async function setup(chunks, playbackError = false) {
   const ids = ['recording', 'start', 'status', 'playback-status', 'transcript', 'audio', 'timer',
-    'timer-label', 'result', 'result-empty', 'intent', 'content-title', 'content', 'citation', 'server-timing'];
+    'timer-label', 'result', 'result-empty', 'model-used', 'intent', 'content-title', 'content',
+    'citation', 'server-timing'];
   const elements = Object.fromEntries(ids.map(id => [id, new Element()]));
   elements.audio.play = () => playbackError ? Promise.reject(new Error('blocked')) : Promise.resolve();
   const requests = [];
+  const model = {value: 'Decision-1.1', locks: 0};
+  const modelSelection = {
+    value: () => model.value,
+    lock: () => { model.locks++; },
+    unlock: () => { model.locks--; },
+  };
   let time = 0;
-  const fetch = async (url) => {
-    requests.push(url);
+  const fetch = async (url, options) => {
+    requests.push({url, options});
     if (url === '/recordings') {
       return {ok: true, json: async () => [{id: 'test-01', category: 'address_change', topic: 'moving'}]};
     }
@@ -45,25 +55,32 @@ async function setup(chunks, playbackError = false) {
   };
   vm.runInNewContext(script, {
     document: {querySelector: selector => elements[selector.slice(1)], createElement: () => new Element()},
+    window: {intentModelSelection: modelSelection},
     fetch, performance: {now: () => time}, setInterval: () => 1, clearInterval: () => {},
     TextDecoder, Uint8Array, Promise,
   });
   await new Promise(resolve => setImmediate(resolve));
-  return {elements, requests};
+  return {elements, requests, model, modelSelection};
 }
 
 test('renders intent, retrieved source citation, transcript and elapsed time', async () => {
   const events = [
     {type: 'ready'},
     {type: 'transcript', speaker: 'representative', text: 'Hello'},
-    {type: 'match', category: 'address_change', content_id: 'test-01', title: 'Source title',
+    {type: 'match', model: 'gpt-6-luna', category: 'address_change', content_id: 'test-01', title: 'Source title',
       content: '<b>Fictional guidance</b>', endpoint_to_result_ms: 820},
     {type: 'finished', matched: true},
   ].map(event => JSON.stringify(event)).join('\n');
-  const {elements, requests} = await setup([events.slice(0, 60), events.slice(60)]);
+  const {elements, requests, model, modelSelection} = await setup([events.slice(0, 60), events.slice(60)]);
+  model.value = 'gpt-6-luna';
   assert.equal(elements.audio.src, '/audio/test-01');
   await elements.start.listeners.click();
-  assert.deepEqual(requests, ['/recordings', '/run/test-01']);
+  assert.equal(requests[0].url, '/recordings');
+  assert.equal(requests[1].url, '/run/test-01');
+  assert.equal(requests[1].options.method, 'POST');
+  assert.deepEqual(JSON.parse(requests[1].options.body), {model: 'gpt-6-luna'});
+  assert.equal(model.locks, 0);
+  assert.equal(elements['model-used'].textContent, 'gpt-6-luna');
   assert.equal(elements.intent.textContent, 'address change');
   assert.equal(elements.content.textContent, '<b>Fictional guidance</b>');
   assert.equal(elements.citation.children[0].href, '/sources/test-01');
@@ -74,6 +91,24 @@ test('renders intent, retrieved source citation, transcript and elapsed time', a
   assert.match(elements['server-timing'].textContent, /0.82 s/);
   assert.equal(elements.result.hidden, false);
   assert.equal(elements.start.disabled, false);
+});
+
+test('keeps the shared model selector locked until all active analyses finish', () => {
+  const select = new Element();
+  select.value = 'Decision-1.1';
+  const window = {};
+  vm.runInNewContext(modelScript, {
+    document: {querySelector: () => select},
+    window,
+  });
+  window.intentModelSelection.lock();
+  window.intentModelSelection.lock();
+  assert.equal(select.disabled, true);
+  assert.equal(window.intentModelSelection.value(), 'Decision-1.1');
+  window.intentModelSelection.unlock();
+  assert.equal(select.disabled, true);
+  window.intentModelSelection.unlock();
+  assert.equal(select.disabled, false);
 });
 
 test('reports blocked playback and an empty result without hiding warnings', async () => {

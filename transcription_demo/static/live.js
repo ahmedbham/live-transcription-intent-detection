@@ -1,9 +1,10 @@
 const liveElements = Object.fromEntries([
   'devices', 'device', 'speaker', 'start', 'stop', 'status', 'timer', 'timer-label',
-  'transcript', 'result', 'result-empty', 'intent', 'title', 'content', 'citation', 'server-timing',
+  'transcript', 'result', 'result-empty', 'model-used', 'intent', 'title', 'content', 'citation', 'server-timing',
   'level', 'audio-status', 'progress',
 ].map(name => [name, document.querySelector(`#live-${name}`)]));
 let liveSession = null;
+const modelSelection = window.intentModelSelection;
 
 function liveControls(busy) {
   liveElements.devices.disabled = busy;
@@ -58,6 +59,7 @@ function liveCleanup(session) {
     liveSession = null;
     liveControls(false);
   }
+  modelSelection.unlock();
 }
 
 function liveStopTimer(session) {
@@ -204,6 +206,7 @@ function liveEvent(session, event) {
     session.matched = true;
     liveStopTimer(session);
     liveElements['timer-label'].textContent = 'Elapsed from starting live capture to receiving this result.';
+    liveElements['model-used'].textContent = event.model || session.model;
     liveElements.intent.textContent = event.category.replaceAll('_', ' ');
     liveElements.title.textContent = event.title;
     liveElements.content.textContent = event.content;
@@ -270,9 +273,11 @@ liveElements.start.addEventListener('click', async () => {
   if (liveSession) return;
   const session = {
     streams: [], sources: [], filters: [], nodes: [], speaker: liveElements.speaker.value,
+    model: modelSelection.value(),
     sentFrames: 0, receivedFrames: 0, segments: 0, turns: 0, peak: 0,
   };
   liveSession = session;
+  modelSelection.lock();
   liveControls(true);
   liveElements.stop.disabled = true;
   liveElements.transcript.textContent = '';
@@ -347,7 +352,10 @@ liveElements.start.addEventListener('click', async () => {
     await session.context.resume();
     if (session.cleaned) return;
     const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    session.socket = new WebSocket(`${scheme}//${location.host}/live`, 'live-pcm-v2');
+    session.socket = new WebSocket(
+      `${scheme}//${location.host}/live?model=${encodeURIComponent(session.model)}`,
+      'live-pcm-v2',
+    );
     session.socket.onopen = () => { liveElements.status.textContent = 'Preparing transcription...'; };
     session.socket.onmessage = message => {
       try {

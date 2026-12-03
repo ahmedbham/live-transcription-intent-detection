@@ -5,7 +5,13 @@ import unittest
 import httpx
 
 from transcription_demo.conversation import Content, Conversation
-from transcription_demo.decision import DecisionClient, Intent
+from transcription_demo.decision import (
+    DecisionClient,
+    GptIntentClient,
+    Intent,
+    intent_client_factory,
+    parse_intent_model,
+)
 
 
 class ConversationTests(unittest.IsolatedAsyncioTestCase):
@@ -169,6 +175,83 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DecisionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_gpt_structured_outputs_drive_existing_thresholds(self):
+        class Credential:
+            def get_token(self, *_):
+                return type("Token", (), {"token": "test"})()
+
+        outputs = iter([
+            {"category": "address_change", "probability": 0.79},
+            {"category": "address_change", "probability": 0.8},
+            {"probability": 0.94},
+            {"probability": 0.95},
+        ])
+
+        def handler(request):
+            self.assertEqual(request.url.path, "/openai/v1/chat/completions")
+            self.assertEqual(request.headers["Authorization"], "Bearer test")
+            payload = json.loads(request.content)
+            self.assertEqual(payload["model"], "gpt-6-luna")
+            self.assertTrue(payload["response_format"]["json_schema"]["strict"])
+            self.assertEqual(payload["response_format"]["json_schema"]["schema"]["additionalProperties"], False)
+            if "criteria" in json.loads(payload["messages"][1]["content"]):
+                self.assertIn("dependent", json.loads(payload["messages"][1]["content"])["criteria"]["marriage_name_change"])
+            return httpx.Response(200, json={
+                "choices": [{"message": {"content": json.dumps(next(outputs))}}],
+            })
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = GptIntentClient(
+                "https://example.test", "gpt-6-luna", Credential(), client=http,
+            )
+            self.assertIsNone(await client.classify("customer: I moved"))
+            self.assertEqual(
+                (await client.classify("customer: I moved")).category,
+                "address_change",
+            )
+            self.assertFalse(await client.is_useful("customer: moving", "unrelated"))
+            self.assertTrue(await client.is_useful("customer: moving", "address guidance"))
+
+    async def test_gpt_rejects_malformed_and_unexpected_structured_fields(self):
+        class Credential:
+            def get_token(self, *_):
+                return type("Token", (), {"token": "test"})()
+
+        outputs = [
+            {"category": "address_change", "probability": True},
+            {"category": "address_change", "probability": 0.9, "extra": "unexpected"},
+            {"probability": False},
+        ]
+
+        def handler(_request):
+            return httpx.Response(200, json={
+                "choices": [{"message": {"content": json.dumps(outputs.pop(0))}}],
+            })
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = GptIntentClient("https://example.test", "gpt-6-luna", Credential(), client=http)
+            with self.assertRaisesRegex(ValueError, "Invalid GPT intent response"):
+                await client.classify("customer: I moved")
+            with self.assertRaisesRegex(ValueError, "Invalid GPT intent response"):
+                await client.classify("customer: I moved")
+            with self.assertRaisesRegex(ValueError, "Invalid GPT relevance response"):
+                await client.is_useful("customer: moving", "guidance")
+
+    def test_factory_maps_logical_model_ids_to_configured_deployments(self):
+        credential = object()
+        create = intent_client_factory(
+            "https://example.test", "decision-deployment", "gpt-deployment", credential,
+        )
+        decision = create("Decision-1.1")
+        gpt = create("gpt-6-luna")
+        self.assertIsInstance(decision, DecisionClient)
+        self.assertEqual(decision.deployment, "decision-deployment")
+        self.assertIsInstance(gpt, GptIntentClient)
+        self.assertEqual(gpt.deployment, "gpt-deployment")
+        self.assertEqual(parse_intent_model(None), "Decision-1.1")
+        with self.assertRaisesRegex(ValueError, "Unsupported intent model"):
+            create("unknown")
+
     async def test_relevance_gate_rejects_mismatches_and_invalid_responses(self):
         class Credential:
             def get_token(self, *_):

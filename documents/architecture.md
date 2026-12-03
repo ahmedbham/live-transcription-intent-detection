@@ -19,7 +19,7 @@ flowchart LR
     Files["Generated local files<br/>explicit local mode"]
     Blob[("Azure Blob Storage<br/>manifest, audio, content<br/>default source")]
     RT["Foundry gpt-live-transcribe<br/>two realtime WebSocket sessions"]
-    Decision["Foundry Decision-1.1<br/>intent and usefulness"]
+    Decision["Selected intent evaluator<br/>Decision-1.1 or gpt-6-luna"]
     Embed["Foundry embedding deployment"]
     Search[("Azure AI Search<br/>category-filtered vector index")]
     Identity["Microsoft Entra ID<br/>DefaultAzureCredential"]
@@ -73,12 +73,12 @@ sequenceDiagram
     participant UI as Browser
     participant API as FastAPI / runtime
     participant STT as Foundry transcription
-    participant D as Foundry Decision
+    participant D as Selected intent evaluator
     participant E as Foundry embedding
     participant S as Azure AI Search
     participant B as Blob Storage
 
-    UI->>API: POST /run/{id}
+    UI->>API: POST /run/{id}<br/>intent model
     API->>STT: Open one session per audio channel
     API-->>UI: ready (NDJSON)
     loop 100 ms stereo frames, paced in real time
@@ -122,7 +122,9 @@ This is a logical sequence, not a strict ordering of every event: transcription
 continues while a customer evaluation runs. Completed customer turns are queued and
 processed serially; representative turns do not trigger evaluation. Only a
 completed transcript triggers evaluation; partial transcription deltas are not
-used for speculative requests. A result is emitted once at most, but transcription
+used for speculative requests. The model is selected and validated before the
+run and controls both classification and usefulness assessment; the selection
+cannot change mid-run. A result is emitted once at most, but transcription
 continues through the remainder of the recording.
 
 ## Synthetic data and indexing

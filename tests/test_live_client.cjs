@@ -25,7 +25,7 @@ function setup({
   moduleError = null,
 } = {}) {
   const names = ['devices', 'device', 'speaker', 'start', 'stop', 'status', 'timer', 'timer-label',
-    'transcript', 'result', 'result-empty', 'intent', 'title', 'content', 'citation', 'server-timing',
+    'transcript', 'result', 'result-empty', 'model-used', 'intent', 'title', 'content', 'citation', 'server-timing',
     'level', 'audio-status', 'progress'];
   const elements = Object.fromEntries(names.map(name => [name, new Element()]));
   elements.speaker.value = 'customer';
@@ -38,6 +38,12 @@ function setup({
   const moduleLoads = [];
   const objectUrls = new Map();
   const revokedUrls = [];
+  const model = {value: 'Decision-1.1', locks: 0};
+  const modelSelection = {
+    value: () => model.value,
+    lock: () => { model.locks++; },
+    unlock: () => { model.locks--; },
+  };
   let moduleSource;
   let nextTimer = 0;
   let nextInterval = 0;
@@ -127,7 +133,7 @@ function setup({
         {kind: 'audioinput', deviceId: 'csr', label: 'CSR'},
       ],
     }},
-    window: {isSecureContext: true, addEventListener() {}},
+    window: {isSecureContext: true, intentModelSelection: modelSelection, addEventListener() {}},
     location: {protocol: 'https:', host: 'demo.test'},
     AudioContext: Context, AudioWorkletNode: Node, WebSocket: Socket,
     fetch: async (url, options) => {
@@ -153,7 +159,7 @@ function setup({
     clearTimeout: id => timers.delete(id), Uint8Array, ArrayBuffer,
   });
   return {
-    elements, nodes, contexts, tracks, timers, requests, moduleLoads, objectUrls, revokedUrls,
+    elements, nodes, contexts, tracks, timers, requests, moduleLoads, objectUrls, revokedUrls, model,
     socket: () => socket,
     advance: milliseconds => {
       now += milliseconds;
@@ -324,10 +330,12 @@ test('real capture worklet waits for server readiness, not just an open socket',
 });
 
 test('captures one microphone, changes speaker, shows cited result, and flushes before stop', async () => {
-  const {elements, nodes, tracks, socket} = setup();
+  const {elements, nodes, tracks, socket, model} = setup();
+  model.value = 'gpt-6-luna';
   await elements.devices.listeners.click();
   await elements.start.listeners.click();
-  assert.equal(socket().url, 'wss://demo.test/live');
+  assert.equal(socket().url, 'wss://demo.test/live?model=gpt-6-luna');
+  assert.equal(model.locks, 1);
   assert.equal(socket().protocol, 'live-pcm-v2');
   socket().event({type: 'ready'});
   assert.equal(nodes.length, 1);
@@ -339,7 +347,7 @@ test('captures one microphone, changes speaker, shows cited result, and flushes 
   nodes[0].speaker = 1;
   nodes[0].port.onmessage({data: {type: 'speaker_changed', speaker: 1}});
   assert.equal(elements.speaker.disabled, false);
-  socket().event({type: 'match', content_id: 'test-01', category: 'address_change', title: 'Source',
+  socket().event({type: 'match', model: 'gpt-6-luna', content_id: 'test-01', category: 'address_change', title: 'Source',
     content: 'Guidance', endpoint_to_result_ms: 500});
   socket().event({type: 'transcript', speaker: 'representative', text: 'Hello'});
   elements.stop.listeners.click();
@@ -347,11 +355,13 @@ test('captures one microphone, changes speaker, shows cited result, and flushes 
     ['{"type":"speaker","speaker":"customer"}', 0,
       '{"type":"speaker","speaker":"representative"}', 1, '{"type":"stop"}']);
   assert.equal(elements.citation.children[0].href, '/sources/test-01');
+  assert.equal(elements['model-used'].textContent, 'gpt-6-luna');
   assert.match(elements.transcript.textContent, /CSR: Hello/);
   assert.ok(tracks.every(track => track.stopped));
   socket().event({type: 'stopping', reason: 'requested'});
   socket().event({type: 'finished', matched: true});
   assert.match(elements.status.textContent, /complete/);
+  assert.equal(model.locks, 0);
 });
 
 test('fails visibly and stops capture when the network buffer is full', async () => {

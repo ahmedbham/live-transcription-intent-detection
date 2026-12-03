@@ -8,11 +8,13 @@ const timer = document.querySelector('#timer');
 const timerLabel = document.querySelector('#timer-label');
 const result = document.querySelector('#result');
 const resultEmpty = document.querySelector('#result-empty');
+const modelUsed = document.querySelector('#model-used');
 const intent = document.querySelector('#intent');
 const contentTitle = document.querySelector('#content-title');
 const content = document.querySelector('#content');
 const citation = document.querySelector('#citation');
 const serverTiming = document.querySelector('#server-timing');
+const modelSelection = window.intentModelSelection;
 
 function chooseRecording() {
   audio.src = `/audio/${encodeURIComponent(select.value)}`;
@@ -40,6 +42,8 @@ async function init() {
 select.addEventListener('change', chooseRecording);
 start.addEventListener('click', async () => {
   start.disabled = select.disabled = true;
+  const selectedModel = modelSelection.value();
+  modelSelection.lock();
   transcript.textContent = '';
   result.hidden = true;
   resultEmpty.hidden = false;
@@ -73,7 +77,11 @@ start.addEventListener('click', async () => {
       playbackStatus.textContent = 'Playback was blocked. Use the audio controls to listen; analysis continues independently.';
     });
 
-    const response = await fetch(`/run/${encodeURIComponent(select.value)}`, {method: 'POST'});
+    const response = await fetch(`/run/${encodeURIComponent(select.value)}`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({model: selectedModel}),
+    });
     if (!response.ok) throw new Error(`Processing failed (HTTP ${response.status}).`);
     if (!response.body) throw new Error('The analysis response has no event stream.');
     const reader = response.body.getReader();
@@ -95,6 +103,7 @@ start.addEventListener('click', async () => {
         matched = true;
         stopTimer();
         timerLabel.textContent = 'Elapsed from starting analysis to receiving this result.';
+        modelUsed.textContent = event.model || selectedModel;
         intent.textContent = event.category.replaceAll('_', ' ');
         contentTitle.textContent = event.title;
         content.textContent = event.content;
@@ -148,6 +157,7 @@ start.addEventListener('click', async () => {
   } finally {
     stopTimer();
     start.disabled = select.disabled = false;
+    modelSelection.unlock();
   }
 });
 

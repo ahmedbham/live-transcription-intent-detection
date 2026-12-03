@@ -37,14 +37,16 @@ development fallback. Settings still require a storage endpoint in local mode.
 | `GET /recordings` | Reads the manifest and returns IDs, categories and topics. |
 | `GET /audio/{id}` | Returns the selected WAV after checking the ID against the manifest and validating its characters. |
 | `GET /sources/{id}` | Returns the cited content from Blob, or the Search document in local mode, after checking the manifest and category. |
-| `POST /run/{id}` | Reads the WAV and streams newline-delimited JSON events: `ready`, `transcribing`, `transcript`, `match`, `warning`, `error` and `finished`. |
-| `WS /live` | Accepts same-origin `live-pcm-v2` speaker controls and tagged microphone frames; streams events and enforces a single active live session and 120-second capture deadline. |
+| `POST /run/{id}` | Accepts an optional JSON `{"model":"Decision-1.1"}` or `{"model":"gpt-6-luna"}`, reads the WAV, and streams newline-delimited JSON events: `ready`, `transcribing`, `transcript`, `match`, `warning`, `error` and `finished`. |
+| `WS /live?model={model}` | Accepts the same two allowlisted model IDs as an optional query value plus same-origin `live-pcm-v2` speaker controls and tagged microphone frames; streams events and enforces a single active live session and 120-second capture deadline. |
 
 The browser UI in [`static/index.html`](../transcription_demo/static/index.html) and
 [`static/client.js`](../transcription_demo/static/client.js) begins playback from the
 user's click and starts a separate analysis request. It displays the intent,
 retrieved content, a source link and elapsed browser time through the first useful
-result. Playback and processing are independent; pausing or seeking does not affect
+result. A single shared selector applies to the next prerecorded or live run and is
+disabled while any analysis using it is active. Playback and processing are
+independent; pausing or seeking does not affect
 the server. The streaming response cancels its processing task if the client disconnects.
 
 [`static/live.js`](../transcription_demo/static/live.js) requests one browser
@@ -122,8 +124,7 @@ evaluations and protects the one-match state. When evaluation starts it uses the
 current bounded transcript, which may include turns received while an earlier
 evaluation was running.
 
-1. [`DecisionClient.classify`](../transcription_demo/decision.py) sends the
-   transcript to the Decision `systemone` endpoint with a choice among
+1. The selected evaluator classifies the transcript from the same choice among
    `address_change`, `marriage_name_change`, `acupuncture_benefit` and `none`.
    Categories describe the underlying request, not required keywords or plan/brand
    names. Paraphrases and context across turns are supported: for example, "can
@@ -131,7 +132,9 @@ evaluation was running.
    without mentioning Concierge. The marriage and acupuncture topics still need
    supporting context; a generic name change or treatment question is not enough.
    Unrelated, negated, or genuinely ambiguous requests remain `none`.
-   A non-`none` choice requires probability at least **0.8**.
+   `Decision-1.1` uses the Decision `systemone` endpoint. `gpt-6-luna` uses the
+   Foundry OpenAI `/openai/v1/chat/completions` endpoint with strict structured
+   JSON output. A non-`none` choice requires confidence at least **0.8**.
 2. In parallel, [`VectorRetriever.embed`](../transcription_demo/retrieval.py)
    creates an embedding. The query favors customer text; a short final customer
    reply uses the full transcript for context. Prefetch may incur cost even if no
@@ -141,11 +144,13 @@ evaluation was running.
    In Blob mode, the selected ID resolves to `content/{id}.json`, whose ID,
    category, title and content are checked before use. Local mode uses the content
    returned by Search.
-4. Decision assesses whether that content addresses the specific request; its
-   relevance probability must be at least **0.95**. A successful match clears the
-   rolling turns and suppresses further evaluation for the recording.
+4. The selected evaluator assesses whether that content addresses the specific
+   request; its relevance confidence must be at least **0.95**. A successful
+   match clears the rolling turns and suppresses further evaluation for the recording.
 
-The thresholds are provisional, not validated safety guarantees. No intent, a
+The thresholds are provisional, not validated safety guarantees. GPT confidence
+is a model-produced structured value and is not the same native probability
+calibration provided by Decision-1.1. No intent, a
 low-scoring/missing candidate, or a failed relevance check leaves detection active
 for later customer turns. Intent/retrieval exceptions are emitted as warnings and
 do not finalize the match. Transcription failures terminate the run with an error
@@ -166,7 +171,7 @@ configuration and embedding deployment, but does not configure the private route
 App Service properties before the separate `azd` deploy path; it is not a complete
 security or connectivity audit.
 
-The application logs Decision, retrieval and relevance stage durations and
+The application logs the selected model, Decision/relevance acceptance values, retrieval, and
 acceptance scores, without logging transcript text. These stage logs are not a
 complete distributed trace. [`evaluate.py`](../transcription_demo/evaluate.py)
 replays the local corpus with configurable concurrency and reports match accuracy,

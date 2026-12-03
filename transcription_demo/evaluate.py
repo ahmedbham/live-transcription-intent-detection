@@ -18,7 +18,7 @@ from azure.search.documents import SearchClient
 
 from .config import Settings
 from .credentials import CachedCredential
-from .decision import DecisionClient
+from .decision import DEFAULT_INTENT_MODEL, INTENT_MODELS, intent_client_factory
 from .retrieval import VectorRetriever
 from .runtime import run_recording
 from .warmup import warmup
@@ -39,7 +39,7 @@ def synthetic_question_end_seconds(audio: bytes) -> float:
     raise ValueError("Fixture has no audible customer question.")
 
 
-async def evaluate(directory: Path, concurrency: int):
+async def evaluate(directory: Path, concurrency: int, model: str = DEFAULT_INTENT_MODEL):
     if concurrency < 1:
         raise ValueError("Concurrency must be at least one.")
     records = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
@@ -51,7 +51,14 @@ async def evaluate(directory: Path, concurrency: int):
                       "https://search.azure.com/.default"):
             await asyncio.to_thread(credential.get_token, scope)
         async with httpx.AsyncClient(timeout=10) as http:
-            decision = DecisionClient(settings.foundry_endpoint, settings.decision_deployment, credential, client=http)
+            create_intent_client = intent_client_factory(
+                settings.foundry_endpoint,
+                settings.decision_deployment,
+                settings.gpt_deployment,
+                credential,
+                client=http,
+            )
+            decision = create_intent_client(model)
             retriever = VectorRetriever(
                 settings.foundry_endpoint, settings.embedding_deployment, credential,
                 SearchClient(settings.search_endpoint, settings.search_index, credential),
@@ -125,8 +132,9 @@ def main():
     parser = argparse.ArgumentParser(description="Evaluate locally generated synthetic audio.")
     parser.add_argument("--directory", type=Path, default=Path("generated"))
     parser.add_argument("--concurrency", type=int, default=1)
+    parser.add_argument("--model", choices=INTENT_MODELS, default=DEFAULT_INTENT_MODEL)
     args = parser.parse_args()
-    if not asyncio.run(evaluate(args.directory, args.concurrency)):
+    if not asyncio.run(evaluate(args.directory, args.concurrency, args.model)):
         raise SystemExit(1)
 
 

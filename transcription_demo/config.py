@@ -12,6 +12,7 @@ class Settings:
     storage_container: str
     minimum_score: float
     decision_deployment: str
+    gpt_deployment: str
     transcription_deployment: str
 
     @classmethod
@@ -28,5 +29,6 @@ class Settings:
             os.environ["EMBEDDING_DEPLOYMENT"], os.environ.get("SEARCH_INDEX", "ltid-synthetic-demo"),
             os.environ.get("STORAGE_CONTAINER", "synthetic-demo"), score,
             os.environ.get("DECISION_DEPLOYMENT", "Decision-1.1"),
+            os.environ.get("GPT_INTENT_DEPLOYMENT", "gpt-6-luna"),
             os.environ.get("TRANSCRIPTION_DEPLOYMENT", "gpt-live-transcribe"),
         )

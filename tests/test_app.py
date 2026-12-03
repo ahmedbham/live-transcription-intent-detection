@@ -183,6 +183,108 @@ class AppTests(unittest.TestCase):
                     self.assertEqual([json.loads(line)["type"] for line in response.text.splitlines()],
                                      ["ready", "finished"])
 
+    def test_recording_uses_selected_model_and_rejects_unknown_models(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "manifest.json").write_text(json.dumps([
+                {"id": "test-01", "category": "address_change", "topic": "moving"}
+            ]), encoding="utf-8")
+            (path / "test-01.wav").write_bytes(b"synthetic audio")
+            used = []
+
+            class Evaluator:
+                def __init__(self, model):
+                    self.model = model
+
+                async def classify(self, _):
+                    pass
+
+                async def is_useful(self, *_):
+                    pass
+
+            @asynccontextmanager
+            async def lifespan(app):
+                app.state.source = "local"
+                app.state.directory = path
+                app.state.settings = object()
+                app.state.credential = object()
+                app.state.intent_client_factory = Evaluator
+                app.state.retriever = type("Retriever", (), {
+                    "retrieve": None, "embed": None, "retrieve_vector": None,
+                })()
+                yield
+
+            async def run(*args, **_kwargs):
+                evaluator = args[3].__self__
+                used.append(evaluator.model)
+                emit = args[5]
+                await emit({
+                    "type": "match", "category": "address_change", "probability": 0.9,
+                    "content_id": "test-01", "title": "Title", "content": "Content",
+                    "endpoint_to_result_ms": 1,
+                })
+                await emit({"type": "finished", "matched": True})
+
+            with patch.object(app.router, "lifespan_context", lifespan), \
+                 patch("transcription_demo.app.run_recording", run):
+                with TestClient(app) as client:
+                    response = client.post("/run/test-01", json={"model": "gpt-6-luna"})
+                    events = [json.loads(line) for line in response.text.splitlines()]
+                    self.assertEqual(used, ["gpt-6-luna"])
+                    self.assertEqual(events[0]["model"], "gpt-6-luna")
+                    self.assertEqual(
+                        client.post("/run/test-01", json={"model": "unknown"}).status_code,
+                        400,
+                    )
+
+    def test_live_uses_query_model_and_rejects_unknown_models(self):
+        used = []
+
+        class Evaluator:
+            def __init__(self, model):
+                self.model = model
+
+            async def classify(self, _):
+                pass
+
+            async def is_useful(self, *_):
+                pass
+
+        @asynccontextmanager
+        async def lifespan(app):
+            app.state.live_lock = asyncio.Lock()
+            app.state.live_active = False
+            app.state.settings = app.state.credential = object()
+            app.state.intent_client_factory = Evaluator
+            app.state.retriever = type("Retriever", (), {
+                "retrieve": None, "embed": None, "retrieve_vector": None,
+            })()
+            yield
+
+        async def run(frames, _settings, _credential, classify, _retrieve, emit, **_kwargs):
+            used.append(classify.__self__.model)
+            await emit({"type": "ready"})
+            async for _ in frames:
+                pass
+            await emit({"type": "finished", "matched": False})
+
+        with patch.object(app.router, "lifespan_context", lifespan), \
+             patch("transcription_demo.app.run_frames", run), TestClient(app, base_url="http://localhost") as client:
+            headers = {"origin": "http://localhost"}
+            with self.assertRaises(WebSocketDisconnect):
+                with client.websocket_connect(
+                    "ws://localhost/live?model=unknown", headers=headers, subprotocols=["live-pcm-v2"]
+                ):
+                    pass
+            with client.websocket_connect(
+                "ws://localhost/live?model=gpt-6-luna", headers=headers, subprotocols=["live-pcm-v2"]
+            ) as socket:
+                self.assertEqual(socket.receive_json()["type"], "ready")
+                socket.send_text('{"type":"stop"}')
+                self.assertEqual(socket.receive_json()["type"], "stopping")
+                self.assertEqual(socket.receive_json()["type"], "finished")
+            self.assertEqual(used, ["gpt-6-luna"])
+
 
 class BlobContentTests(unittest.IsolatedAsyncioTestCase):
     async def test_validates_blob_content_matches_the_search_hit(self):

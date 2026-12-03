@@ -73,13 +73,15 @@ $profile = Join-Path $env:TEMP ("ltid-edge-{0}" -f [guid]::NewGuid().ToString("N
   --new-window "https://$appHostname/.auth/login/aad?post_login_redirect_uri=%2F"
 ```
 
-Sign in with the authorized account. Select a recording, then choose **Play and
-analyze**. The client shows the transcript, detected intent, retrieved fictional
+Sign in with the authorized account. Choose **Decision-1.1** or **gpt-6-luna**
+under **Intent model**, select a recording, then choose **Play and analyze**.
+The selected model performs both intent classification and relevance assessment.
+The client shows the model used, transcript, detected intent, retrieved fictional
 guidance, a link to its source, and elapsed time. The server processes its own
 audio stream: pausing or seeking playback does not control analysis. Only
 synthetic recordings and fictional guidance are supported.
 
-For live audio, allow microphone access, choose one microphone and the first speaker
+For live audio, choose the intent model first, allow microphone access, choose one microphone and the first speaker
 under **Live conversation**, and select **Start live**. For each synthetic speech
 turn, select **Customer** or **CSR**, pause, and wait for the ready confirmation
 before speaking. All audio is attributed to the selected speaker; overlapping

@@ -35,7 +35,7 @@ described below; never expose it publicly.
   `System.Speech` voices (for fixture generation).
 - Azure CLI signed in to the intended tenant; the user or managed identity needs
   access to Foundry model inference, Search index management and data, and Blob data.
-- Existing Foundry transcription, Decision, and embedding deployments; Azure AI
+- Existing Foundry transcription, Decision, GPT intent, and embedding deployments; Azure AI
   Search; and a private Blob container reachable from the running environment.
 - Install dependencies: `python -m pip install -e .`
 
@@ -48,6 +48,7 @@ $env:STORAGE_ENDPOINT = 'https://<storage-account>.blob.core.windows.net'
 $env:EMBEDDING_DEPLOYMENT = '<embedding-deployment>'
 # Optional; defaults shown:
 $env:DECISION_DEPLOYMENT = 'Decision-1.1'
+$env:GPT_INTENT_DEPLOYMENT = 'gpt-6-luna'
 $env:TRANSCRIPTION_DEPLOYMENT = 'gpt-live-transcribe'
 $env:SEARCH_INDEX = 'ltid-synthetic-demo'
 $env:STORAGE_CONTAINER = 'synthetic-demo'
@@ -75,7 +76,8 @@ manifest to Blob. It overwrites assets with the same IDs in the configured conta
 and index; use dedicated resources. If re-running only one portion, pass
 `--only search` or `--only blob`.
 
-Select a recording and choose **Play and analyze** to hear it while viewing the
+Choose **Decision-1.1** (the default) or **gpt-6-luna** as the intent model, then
+select a recording and choose **Play and analyze** to hear it while viewing the
 transcript, detected intent and retrieved fictional guidance. The source link opens
 the corresponding Blob content record (or Search document in local mode). The
 guidance summary is the short source content itself, not a newly generated summary.
@@ -199,8 +201,14 @@ Run `python -m unittest discover -s tests -v` and `node --test tests\*.cjs`. To 
 the configured live services, run:
 
 ```powershell
-python -m transcription_demo.evaluate --directory generated --concurrency 3
+python -m transcription_demo.evaluate --directory generated --concurrency 3 --model Decision-1.1
 ```
+
+Pass `--model gpt-6-luna` to evaluate the same corpus with GPT. The GPT path uses
+strict structured JSON output for both classification and relevance; its
+confidence values are model-produced estimates, unlike the probability values
+returned by Decision-1.1. The same 0.8 intent and 0.95 relevance thresholds apply
+to both implementations, and are still provisional demo thresholds.
 
 The evaluation reports endpoint-to-result and an estimate of question-end-to-result
 for successful matches only. It reads audio locally and uses content returned by
@@ -233,16 +241,17 @@ need validation on representative recordings.
 Transcript context is bounded to 60 seconds and 12,000 characters. Embeddings are
 prefetched concurrently with intent classification to reduce latency; this can incur
 embedding cost for utterances that have no matching intent. Application logs contain
-stage durations and acceptance scores, not transcripts. Each retrieved candidate also incurs a Decision
-relevance check. The UI displays endpoint-to-result time, not
+stage durations and acceptance scores, not transcripts. Each retrieved candidate
+also incurs a selected-model relevance check. The UI displays endpoint-to-result time, not
 key-phrase-to-render latency. Live examples have exceeded the 2.5-second target, so
 further latency and accuracy work is necessary. A text-query check on the 30 generated
 items returned the matching topic at rank one, but this is not an independent
 evaluation set and does not measure false positives or establish production quality.
 
-At startup the app makes one synthetic Decision request, one embedding request, and
+At startup the app makes one synthetic Decision-1.1 request, one embedding request, and
 one Search query to warm shared connections. These requests may incur charges.
-Warmup failures are logged and do not prevent later attempts.
+Selecting GPT does not issue a second startup warmup. Warmup failures are logged
+and do not prevent later attempts.
 
 GitHub Spec Kit is initialized with the Copilot integration and PowerShell scripts.
 Use `/speckit-specify`, `/speckit-plan`, and related skills in a new Copilot session.

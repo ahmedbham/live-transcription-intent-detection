@@ -15,11 +15,16 @@ from azure.storage.blob import BlobServiceClient
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from .config import Settings
 from .conversation import Content
 from .credentials import CachedCredential
-from .decision import DecisionClient
+from .decision import (
+    DEFAULT_INTENT_MODEL,
+    intent_client_factory,
+    parse_intent_model,
+)
 from .retrieval import VectorRetriever
 from .runtime import run_frames, run_recording
 from .warmup import warmup
@@ -42,7 +47,14 @@ async def lifespan(app):
     app.state.container = BlobServiceClient(settings.storage_endpoint, credential).get_container_client(
         settings.storage_container
     )
-    app.state.decision = DecisionClient(settings.foundry_endpoint, settings.decision_deployment, credential, client=http)
+    app.state.intent_client_factory = intent_client_factory(
+        settings.foundry_endpoint,
+        settings.decision_deployment,
+        settings.gpt_deployment,
+        credential,
+        client=http,
+    )
+    app.state.decision = app.state.intent_client_factory(DEFAULT_INTENT_MODEL)
     app.state.retriever = VectorRetriever(
         settings.foundry_endpoint, settings.embedding_deployment, credential,
         SearchClient(settings.search_endpoint, settings.search_index, credential),
@@ -120,6 +132,15 @@ async def index():
     return FileResponse(Path(__file__).parent / "static" / "index.html")
 
 
+def selected_intent_client(model: str):
+    factory = getattr(app.state, "intent_client_factory", None)
+    if factory is not None:
+        return factory(model)
+    if model == DEFAULT_INTENT_MODEL and hasattr(app.state, "decision"):
+        return app.state.decision
+    raise ValueError("Unsupported intent model.")
+
+
 @app.get("/recordings")
 async def recordings():
     return [{"id": item["id"], "category": item["category"], "topic": item["topic"]} for item in await manifest()]
@@ -144,8 +165,17 @@ async def source(content_id: str):
     return {"id": content.id, "title": content.title, "content": content.text}
 
 
+class RunRequest(BaseModel):
+    model: str = Field(default=DEFAULT_INTENT_MODEL, max_length=32)
+
+
 @app.post("/run/{recording_id}")
-async def run(recording_id: str):
+async def run(recording_id: str, request: RunRequest | None = None):
+    try:
+        model = parse_intent_model(request.model if request is not None else None)
+        evaluator = selected_intent_client(model)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     audio = await recording(recording_id)
 
     async def stream():
@@ -155,12 +185,17 @@ async def run(recording_id: str):
 
         async def process():
             try:
+                async def emit_result(event):
+                    if event["type"] == "match":
+                        event = {**event, "model": model}
+                    await emit(event)
+
                 await run_recording(
                     audio, app.state.settings, app.state.credential,
-                    app.state.decision.classify, app.state.retriever.retrieve, emit,
+                    evaluator.classify, app.state.retriever.retrieve, emit_result,
                     prepare_query=app.state.retriever.embed,
                     retrieve_prepared=app.state.retriever.retrieve_vector,
-                    is_useful=app.state.decision.is_useful,
+                    is_useful=evaluator.is_useful,
                 )
             except asyncio.CancelledError:
                 raise
@@ -210,6 +245,15 @@ def valid_live_origin(websocket: WebSocket) -> bool:
 
 @app.websocket("/live")
 async def live(websocket: WebSocket):
+    model_values = websocket.query_params.getlist("model")
+    try:
+        if len(model_values) > 1:
+            raise ValueError("Only one intent model may be selected.")
+        model = parse_intent_model(model_values[0] if model_values else None)
+        evaluator = selected_intent_client(model)
+    except ValueError as exc:
+        await websocket.close(code=1008, reason=str(exc))
+        return
     if not valid_live_origin(websocket) or "live-pcm-v2" not in websocket.scope.get("subprotocols", []):
         await websocket.close(code=1008, reason="Invalid origin or protocol.")
         return
@@ -225,6 +269,8 @@ async def live(websocket: WebSocket):
 
     async def emit(event):
         nonlocal started
+        if event["type"] == "match":
+            event = {**event, "model": model}
         if event["type"] == "warning":
             event = {"type": "warning", "message": "Intent or retrieval failed; listening continues."}
         async with send_lock:
@@ -290,10 +336,10 @@ async def live(websocket: WebSocket):
         accepted = True
         await run_frames(
             frames(), app.state.settings, app.state.credential,
-            app.state.decision.classify, app.state.retriever.retrieve, emit,
+            evaluator.classify, app.state.retriever.retrieve, emit,
             prepare_query=app.state.retriever.embed,
             retrieve_prepared=app.state.retriever.retrieve_vector,
-            is_useful=app.state.decision.is_useful,
+            is_useful=evaluator.is_useful,
             drain_timeout=10, send_timeout=LIVE_SEND_TIMEOUT,
         )
     except WebSocketDisconnect:
