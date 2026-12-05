@@ -28,6 +28,7 @@ described below; never expose it publicly.
 - [Repository structure](documents/repository-structure.md)
 - [Functionality and implementation](documents/implementation.md)
 - [Access the private Azure demo](documents/azure-access.md)
+- [Opt-in fictional SOP section retrieval experiment](documents/sop-experiment.md)
 
 ## Prerequisites
 

@@ -4,7 +4,7 @@ const liveElements = Object.fromEntries([
   'level', 'audio-status', 'progress',
 ].map(name => [name, document.querySelector(`#live-${name}`)]));
 let liveSession = null;
-const modelSelection = window.intentModelSelection;
+const liveModelSelection = window.intentModelSelection;
 
 function liveControls(busy) {
   liveElements.devices.disabled = busy;
@@ -59,7 +59,7 @@ function liveCleanup(session) {
     liveSession = null;
     liveControls(false);
   }
-  modelSelection.unlock();
+  liveModelSelection.unlock();
 }
 
 function liveStopTimer(session) {
@@ -198,6 +198,7 @@ function liveEvent(session, event) {
     session.turns++;
     liveProgress(session);
     liveElements.transcript.textContent += `${event.speaker === 'representative' ? 'CSR' : 'Customer'}: ${event.text}\n`;
+    window.sopAssistant?.turn(event);
   } else if (event.type === 'match') {
     if (!/^[a-z0-9_-]+$/.test(event.content_id)) {
       liveFail(session, 'The result has an invalid source identifier.');
@@ -273,11 +274,12 @@ liveElements.start.addEventListener('click', async () => {
   if (liveSession) return;
   const session = {
     streams: [], sources: [], filters: [], nodes: [], speaker: liveElements.speaker.value,
-    model: modelSelection.value(),
+    model: liveModelSelection.value(),
     sentFrames: 0, receivedFrames: 0, segments: 0, turns: 0, peak: 0,
   };
   liveSession = session;
-  modelSelection.lock();
+  window.sopAssistant?.reset();
+  liveModelSelection.lock();
   liveControls(true);
   liveElements.stop.disabled = true;
   liveElements.transcript.textContent = '';

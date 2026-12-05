@@ -8,6 +8,8 @@ const modelScript = fs.readFileSync(
   path.join(__dirname, '..', 'transcription_demo', 'static', 'model.js'), 'utf8',
 );
 const script = fs.readFileSync(path.join(__dirname, '..', 'transcription_demo', 'static', 'client.js'), 'utf8');
+const liveScript = fs.readFileSync(path.join(__dirname, '..', 'transcription_demo', 'static', 'live.js'), 'utf8');
+const sopScript = fs.readFileSync(path.join(__dirname, '..', 'transcription_demo', 'static', 'sop.js'), 'utf8');
 
 class Element {
   constructor() {
@@ -22,6 +24,11 @@ class Element {
   append(child) {
     this.children.push(child);
     if (!this.value && child.value) this.value = child.value;
+  }
+  replaceChildren() {
+    this.children = [];
+    this.options = this.children;
+    this.value = '';
   }
   addEventListener(name, callback) { this.listeners[name] = callback; }
 }
@@ -91,6 +98,32 @@ test('renders intent, retrieved source citation, transcript and elapsed time', a
   assert.match(elements['server-timing'].textContent, /0.82 s/);
   assert.equal(elements.result.hidden, false);
   assert.equal(elements.start.disabled, false);
+});
+
+test('page scripts initialize together and the audio input button lists microphones', async () => {
+  const elements = new Map();
+  const element = selector => {
+    if (!elements.has(selector)) elements.set(selector, new Element());
+    return elements.get(selector);
+  };
+  let stopped = false;
+  const context = vm.createContext({
+    document: {querySelector: element, createElement: () => new Element()},
+    window: {isSecureContext: true, addEventListener() {}},
+    navigator: {mediaDevices: {
+      getUserMedia: async () => ({getTracks: () => [{stop() { stopped = true; }}]}),
+      enumerateDevices: async () => [{kind: 'audioinput', deviceId: 'mic', label: 'Microphone'}],
+    }},
+    fetch: async () => ({ok: true, json: async () => []}),
+  });
+  for (const source of [modelScript, script, liveScript, sopScript]) vm.runInContext(source, context);
+  assert.equal(typeof element('#start').listeners.click, 'function');
+  await element('#live-devices').listeners.click();
+  assert.equal(element('#live-device').options[0].value, 'mic');
+  assert.equal(element('#live-start').disabled, false);
+  assert.equal(element('#live-devices').disabled, false);
+  assert.equal(stopped, true);
+  assert.match(element('#live-status').textContent, /Select a microphone/);
 });
 
 test('keeps the shared model selector locked until all active analyses finish', () => {

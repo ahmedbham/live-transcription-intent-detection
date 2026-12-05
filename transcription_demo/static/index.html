@@ -26,6 +26,11 @@
     .timer { font-size: 1.5rem; font-variant-numeric: tabular-nums; font-weight: 700; }
     #live-level { display: block; width: 100%; max-width: 32rem; height: 1.25rem; }
     #citation { overflow-wrap: anywhere; }
+    #sop-result table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+    #sop-result th, #sop-result td { border: 1px solid #8797aa; padding: .5rem; text-align: left; }
+    #sop-result pre { white-space: pre-wrap; font: inherit; }
+    #sop-result article { border-top: 1px solid #d5dce7; margin-top: 1rem; padding-top: 1rem; }
+    textarea, input { font: inherit; max-width: 100%; box-sizing: border-box; }
   </style>
 </head>
 <body>
@@ -103,6 +108,22 @@
     </div>
   </section>
 
+  <section id="sop-panel" class="card" aria-labelledby="sop-heading" hidden>
+    <h2 id="sop-heading">SOP section experiment</h2>
+    <p>Fictional documents only. Source sections are extracted, not rewritten.
+      Confirm applicability and review linked prerequisites before using a procedure.</p>
+    <label><input id="sop-live" type="checkbox"> Use completed live turns to refine SOP retrieval</label>
+    <label for="sop-query">Customer request or conversation context</label>
+    <textarea id="sop-query" rows="4" cols="70" maxlength="12000"></textarea>
+    <div class="actions">
+      <div><label for="sop-product">Confirmed product (leave blank if unknown)</label><input id="sop-product" maxlength="80"></div>
+      <div><label for="sop-state">Confirmed state (leave blank if unknown)</label><input id="sop-state" maxlength="80"></div>
+      <button id="sop-search" type="button">Find SOP sections</button>
+    </div>
+    <p id="sop-status" role="status" aria-live="polite">Ready for a fictional request.</p>
+    <div id="sop-result"></div>
+  </section>
+
   <section class="card" aria-labelledby="progress-heading">
     <h2 id="progress-heading">Detection and retrieval</h2>
     <div id="timer" class="timer">0.0 s</div>
@@ -132,5 +153,6 @@
   <script src="/static/model.js" defer></script>
   <script src="/static/client.js" defer></script>
   <script src="/static/live.js" defer></script>
+  <script src="/static/sop.js" defer></script>
 </body>
 </html>

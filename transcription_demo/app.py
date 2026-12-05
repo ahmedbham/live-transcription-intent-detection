@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 import time
 from contextlib import asynccontextmanager
@@ -9,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
+from azure.core.exceptions import AzureError
 from azure.identity import DefaultAzureCredential
 from azure.search.documents import SearchClient
 from azure.storage.blob import BlobServiceClient
@@ -28,6 +30,7 @@ from .decision import (
 from .retrieval import VectorRetriever
 from .runtime import run_frames, run_recording
 from .warmup import warmup
+from .sop import SopDecisionClient, SopQuery, SopService, SopSettings
 
 
 @asynccontextmanager
@@ -61,13 +64,26 @@ async def lifespan(app):
         minimum_score=settings.minimum_score, http=http,
         resolve_content=load_blob_content if source == "blob" else None,
     )
+    sop_settings = SopSettings.from_env()
+    sop_decision = SopDecisionClient(settings.foundry_endpoint, settings.decision_deployment,
+                                     credential, usefulness_threshold=0.8, client=http)
+    app.state.sop = (SopService(sop_settings, settings.storage_endpoint, credential,
+                                app.state.retriever.embed, sop_decision.is_useful, sop_decision.resolve)
+                     if sop_settings else None)
+    app.state.sop_slots = asyncio.Semaphore(2)
     try:
         for scope in ("https://ai.azure.com/.default", "https://cognitiveservices.azure.com/.default",
                       "https://search.azure.com/.default"):
             await asyncio.to_thread(credential.get_token, scope)
         await warmup(app.state.decision, app.state.retriever)
+        if app.state.sop is not None:
+            catalog = await asyncio.wait_for(app.state.sop.catalog(), timeout=30)
+            logging.getLogger("uvicorn.error").info("SOP catalog ready revision=%s procedures=%d",
+                                                   catalog.revision, len(catalog.procedures))
         yield
     finally:
+        if app.state.sop is not None:
+            app.state.sop.close()
         await http.aclose()
         credential.close()
 
@@ -130,6 +146,44 @@ async def recording(recording_id):
 @app.get("/")
 async def index():
     return FileResponse(Path(__file__).parent / "static" / "index.html")
+
+
+@app.get("/sop/status")
+async def sop_status():
+    return {"enabled": getattr(app.state, "sop", None) is not None, "synthetic_only": True}
+
+
+def sop_service():
+    service = getattr(app.state, "sop", None)
+    if service is None:
+        raise HTTPException(404, "SOP experiment is not enabled.")
+    return service
+
+
+@app.post("/sop/query")
+async def sop_query(request: SopQuery):
+    service = sop_service()
+    try:
+        async with asyncio.timeout(30):
+            async with app.state.sop_slots:
+                return await service.query(request)
+    except (TimeoutError, httpx.HTTPError, AzureError, ValueError) as exc:
+        logging.getLogger("uvicorn.error").error("SOP retrieval failed (%s).", type(exc).__name__)
+        raise HTTPException(503, "SOP retrieval did not complete; no procedure was selected.") from exc
+
+
+@app.get("/sop/sources/{document_id}")
+async def sop_source(document_id: str):
+    service = sop_service()
+    try:
+        data = await service.pdf(document_id)
+    except (ValueError, AzureError) as exc:
+        logging.getLogger("uvicorn.error").error("SOP source verification failed (%s).", type(exc).__name__)
+        raise HTTPException(503, "The original source could not be verified.") from exc
+    if data is None:
+        raise HTTPException(404, "Source unavailable.")
+    return Response(data, media_type="application/pdf",
+                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 def selected_intent_client(model: str):
